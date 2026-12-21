@@ -21,6 +21,7 @@ A self-hosted music library and streaming server for the Music project.
 
 - [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Data model](docs/DATA_MODEL.md)
 - [Metadata and MusicBrainz compatibility](docs/METADATA.md)
 - [API contract](docs/API_CONTRACT.md)
 - [Roadmap](docs/ROADMAP.md)
