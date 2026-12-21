@@ -47,4 +47,6 @@ Exact library and tool versions will be selected and pinned when implementation 
 
 ## License
 
-A license has not yet been selected. Until one is added, all rights remain with the copyright holder.
+This project is licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE).
+
+SPDX identifier: `Apache-2.0`.
