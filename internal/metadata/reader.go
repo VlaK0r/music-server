@@ -57,11 +57,11 @@ type Identifiers struct {
 }
 
 type File struct {
-	Properties          Properties
-	Identifiers         Identifiers
-	Tags                []Tag
-	Artwork             []Artwork
-	HasEmbeddedArtwork  bool
+	Properties         Properties
+	Identifiers        Identifiers
+	Tags               []Tag
+	Artwork            []Artwork
+	HasEmbeddedArtwork bool
 }
 
 func Read(path string) (File, error) { return read(path, true) }

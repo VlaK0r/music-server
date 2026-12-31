@@ -406,4 +406,3 @@ func TestScanRootUsesBoundedConcurrentMetadataReaders(t *testing.T) {
 		t.Fatalf("database integrity after concurrent scan: %v", err)
 	}
 }
-
