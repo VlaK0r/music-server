@@ -55,6 +55,8 @@ The exact package layout may evolve, but domain logic must not depend on HTTP ha
 
 ## 4. Database: SQLite
 
+The initial implementation uses the pinned pure-Go driver `modernc.org/sqlite` (version `v1.64.0`) with Go `1.27.5` toolchain. This avoids CGO for the Raspberry Pi ARM64 and VPS AMD64 builds. See [DATABASE.md](DATABASE.md) for operational commands and connection settings.
+
 SQLite is the default for MVP because the service is primarily read-heavy, runs as one process, and benefits from a database that does not require a separate daemon.
 
 Operating rules:
@@ -70,6 +72,8 @@ Operating rules:
 - Use SQLite's online backup API or a consistent backup procedure; do not assume copying only the main database file is safe while WAL is active.
 
 WAL allows readers to continue while a writer is active, but SQLite still has one writer at a time. If deployment grows to multiple server instances or sustained concurrent writes, reassess PostgreSQL. Do not migrate merely because a second user is added.
+
+The initial schema and its implementation status are documented in [DATA_MODEL.md](DATA_MODEL.md). The SQL migrations are embedded in the binary, checksummed, and applied transactionally.
 
 ## 5. Core data concepts
 
