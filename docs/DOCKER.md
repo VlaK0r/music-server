@@ -37,7 +37,7 @@ docker compose up -d
 
 The published image is a multi-platform manifest. Docker automatically selects Linux AMD64 for a typical VPS or Linux ARM64 for a 64-bit Raspberry Pi. No Go toolchain or local source build is needed on the server.
 
-The default image is `ghcr.io/vlakor/music-server:latest`. Override it with `MUSIC_SERVER_IMAGE` in `.env` to pin a specific version or SHA tag.
+The default image is `ghcr.io/vlak0r/music-server:latest`. Override it with `MUSIC_SERVER_IMAGE` in `.env` to pin a specific version or SHA tag.
 
 The default host binding is `127.0.0.1:8080`. Verify the deployment:
 
@@ -51,7 +51,7 @@ curl http://127.0.0.1:8080/v1/server
 
 ## GHCR package access
 
-The first successful publish creates the package `ghcr.io/vlakor/music-server`. GitHub Container Registry packages may initially be private. To allow Raspberry Pi/VPS hosts to pull without credentials, open the repository's **Packages** section, open `music-server`, then use **Package settings → Change visibility → Public**.
+The first successful publish creates the package `ghcr.io/vlak0r/music-server`. GitHub Container Registry packages may initially be private. To allow Raspberry Pi/VPS hosts to pull without credentials, open the repository's **Packages** section, open `music-server`, then use **Package settings → Change visibility → Public**.
 
 If you keep the package private, authenticate Docker on each host with a GitHub token that has `read:packages`:
 
@@ -67,7 +67,7 @@ Edit `.env`:
 MUSIC_LIBRARY_PATH=/absolute/path/to/your/music
 MUSIC_SERVER_BIND=127.0.0.1
 MUSIC_SERVER_PORT=8080
-MUSIC_SERVER_IMAGE=ghcr.io/vlakor/music-server:latest
+MUSIC_SERVER_IMAGE=ghcr.io/vlak0r/music-server:latest
 ```
 
 The music directory is mounted at `/music` inside the container with read-only access. The scanner cannot alter the original audio files.
@@ -122,7 +122,7 @@ docker compose pull
 docker compose up -d
 ```
 
-To pin an immutable build, set `MUSIC_SERVER_IMAGE=ghcr.io/vlakor/music-server:sha-<commit>` in `.env` instead of `latest`.
+To pin an immutable build, set `MUSIC_SERVER_IMAGE=ghcr.io/vlak0r/music-server:sha-<commit>` in `.env` instead of `latest`.
 
 Stop the service while retaining all data:
 
