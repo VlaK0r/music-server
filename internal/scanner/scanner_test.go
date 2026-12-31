@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -133,7 +133,8 @@ func TestScanRootPersistsPicardMetadataIncrementallyAndNeverWritesAudio(t *testi
 		t.Fatalf("unexpected first scan stats: %+v", first)
 	}
 
-	var audioID, recordingID, releaseTrackID, contentHash, sourceFormat string
+	var audioID, recordingID, releaseTrackID, sourceFormat string
+	var contentHash sql.NullString
 	var fileCount, tagCount, genreCount int
 	if err := db.QueryRowContext(ctx, `
 		SELECT id,recording_id,release_track_id,content_hash_sha256,container_format
@@ -141,9 +142,9 @@ func TestScanRootPersistsPicardMetadataIncrementallyAndNeverWritesAudio(t *testi
 	`, rootID, "Artist/Album/01.flac").Scan(&audioID, &recordingID, &releaseTrackID, &contentHash, &sourceFormat); err != nil {
 		t.Fatalf("read indexed audio file: %v", err)
 	}
-	if recordingID == "" || releaseTrackID == "" || len(contentHash) != 64 || sourceFormat != "flac" {
-		t.Fatalf("file was not fully normalized: recording=%q releaseTrack=%q hash=%q format=%q",
-			recordingID, releaseTrackID, contentHash, sourceFormat)
+	if recordingID == "" || releaseTrackID == "" || contentHash.Valid || sourceFormat != "flac" {
+		t.Fatalf("file was not fully normalized: recording=%q releaseTrack=%q hash_valid=%t format=%q",
+			recordingID, releaseTrackID, contentHash.Valid, sourceFormat)
 	}
 	if err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM audio_files WHERE library_root_id=?`, rootID).Scan(&fileCount); err != nil {
@@ -368,18 +369,41 @@ func TestScanRootRejectsSymbolicLinkRoot(t *testing.T) {
 	}
 }
 
-func TestHashFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audio.bin")
-	data := []byte("sample audio file bytes")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+func TestScanRootUsesBoundedConcurrentMetadataReaders(t *testing.T) {
+	db, rootID := openScannerTestDB(t)
+	ctx := context.Background()
+	var root string
+	if err := db.QueryRowContext(ctx,
+		`SELECT configured_path FROM library_roots WHERE id=?`, rootID).Scan(&root); err != nil {
 		t.Fatal(err)
 	}
-	got, err := hashFile(context.Background(), path)
+
+	const trackCount = 4
+	for i := 0; i < trackCount; i++ {
+		path := filepath.Join(root, "Concurrent Artist", "Concurrent Album", fmt.Sprintf("%02d.flac", i+1))
+		makeTaggedFlac(t, path)
+		recordingID := fmt.Sprintf("%08x-cccc-4ccc-8ccc-cccccccccccc", i+1)
+		releaseTrackID := fmt.Sprintf("%08x-1111-4111-8111-111111111111", i+1)
+		if err := taglib.WriteTags(path, map[string][]string{
+			taglib.Title:                     {fmt.Sprintf("Concurrent Track %02d", i+1)},
+			taglib.TrackNumber:               {fmt.Sprintf("%02d/%02d", i+1, trackCount)},
+			taglib.MusicBrainzTrackID:        {recordingID},
+			taglib.MusicBrainzReleaseTrackID: {releaseTrackID},
+		}, 0); err != nil {
+			t.Fatalf("tag concurrent fixture %d: %v", i, err)
+		}
+	}
+
+	stats, err := New(db).ScanRoot(ctx, rootID, Options{Workers: trackCount})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("concurrent scan: %v", err)
 	}
-	sum := sha256.Sum256(data)
-	if got != hex.EncodeToString(sum[:]) {
-		t.Fatalf("hash=%s", got)
+	if stats.Status != "completed" || stats.FilesSeen != trackCount ||
+		stats.FilesAdded != trackCount || stats.Errors != 0 {
+		t.Fatalf("unexpected concurrent scan stats: %+v", stats)
+	}
+	if err := database.CheckIntegrity(ctx, db); err != nil {
+		t.Fatalf("database integrity after concurrent scan: %v", err)
 	}
 }
+

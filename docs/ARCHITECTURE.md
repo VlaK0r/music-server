@@ -116,7 +116,7 @@ Unknown textual tags must be retained. Unsupported binary frames must not be mis
 
 The metadata reader uses `go.senan.xyz/taglib` (TagLib 2.1.1 through an embedded WebAssembly binary) and performs read-only tag/property/image operations. The scanner preserves every returned multi-value tag, maps Picard Recording and Release Track identifiers separately, and stores embedded artwork in a content-addressed cache.
 
-The scanner considers a file unchanged when its size and nanosecond modification time match the previous scan. It re-reads tags and recalculates SHA-256 for changed files or when a forced scan is requested. Files are marked missing only after a complete successful traversal; partial filesystem errors never trigger mass-missing updates.
+The scanner considers a file unchanged when its size and nanosecond modification time match the previous scan. Changed files are read by a bounded metadata-worker pool; one SQLite writer persists results in small batches. Ordinary scans do not read full audio contents to calculate SHA-256: `content_hash_sha256` remains nullable and is reserved for an explicit verification or on-demand operation. Embedded artwork bytes are extracted only when a release or release group does not already have artwork, avoiding repeated extraction from every track on an album. Files are marked missing only after a complete successful traversal; partial filesystem errors never trigger mass-missing updates.
 
 ## 7. Filesystem safety
 

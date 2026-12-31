@@ -66,6 +66,8 @@ Keep the printed **Library ID** and **Library root ID**. Scan the music library 
 docker compose run --rm music-server library scan --root-id <LIBRARY_ROOT_ID>
 ```
 
+The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite writes. Override the worker count with `--workers N` when running the scan command; ordinary scans do not calculate full-file SHA-256 hashes.
+
 For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
 
 **Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the music catalogue or stream audio; those API phases are still in development.

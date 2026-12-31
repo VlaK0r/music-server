@@ -8,8 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/VlaK0r/music-server/internal/metadata"
 )
 
 type Scanner struct {
@@ -19,6 +23,8 @@ type Scanner struct {
 type Options struct {
 	// Force rereads tags even when size and modification time did not change.
 	Force bool
+	// Workers is the maximum number of concurrent metadata readers. Zero selects a CPU-aware default.
+	Workers int
 	// ArtworkDir stores content-addressed embedded artwork outside the music tree.
 	ArtworkDir string
 }
@@ -44,8 +50,57 @@ var supportedExtensions = map[string]struct{}{
 	".aif": {}, ".aiff": {}, ".aifc": {}, ".dsf": {},
 }
 
-// ScanRoot performs an incremental scan of one configured library root.
-// It never follows symbolic links and never opens an audio file for writing.
+const (
+	scanWriteBatchSize = 48
+	maxMetadataWorkers = 8
+	defaultWorkerLimit = 4
+)
+
+type scanJob struct {
+	path         string
+	relativePath string
+	info         os.FileInfo
+}
+
+type scanResult struct {
+	job          scanJob
+	seen         bool
+	ignore       bool
+	found        bool
+	existing     existingFile
+	skipped      bool
+	file         metadata.File
+	metadataErr  error
+	fatalErr     error
+	errorCode    string
+	errorMessage string
+}
+
+type scanWriterResult struct {
+	stats Stats
+	err   error
+}
+
+func metadataWorkerCount(requested int) int {
+	if requested > 0 {
+		if requested > maxMetadataWorkers {
+			return maxMetadataWorkers
+		}
+		return requested
+	}
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > defaultWorkerLimit {
+		workers = defaultWorkerLimit
+	}
+	return workers
+}
+
+// ScanRoot performs an incremental scan using bounded metadata readers and a
+// single batched SQLite writer. It never follows symbolic links and never
+// opens an audio file for writing.
 func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) (Stats, error) {
 	stats := Stats{RootID: rootID, Status: "running"}
 	if s.db == nil {
@@ -99,21 +154,65 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	workerCount := metadataWorkerCount(options.Workers)
+	pipelineCtx, cancelPipeline := context.WithCancel(ctx)
+	defer cancelPipeline()
+
+	jobs := make(chan scanJob, workerCount*2)
+	results := make(chan scanResult, workerCount*2)
+
+	var workers sync.WaitGroup
+	for range workerCount {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for job := range jobs {
+				result := s.prepareScanJob(pipelineCtx, rootID, options, job)
+				select {
+				case results <- result:
+				case <-pipelineCtx.Done():
+					return
+				}
+				if result.fatalErr != nil {
+					cancelPipeline()
+					return
+				}
+			}
+		}()
+	}
+
+	writerDone := make(chan scanWriterResult, 1)
+	go func() {
+		writerDone <- s.writeScanResults(
+			pipelineCtx, cancelPipeline, results, rootID, runID, now, options,
+		)
+	}()
+
+	sendResult := func(result scanResult) error {
+		select {
+		case results <- result:
+			return nil
+		case <-pipelineCtx.Done():
+			return pipelineCtx.Err()
+		}
+	}
+
 	walkIncomplete := false
 	var fatalErr error
-
 	walkErr := filepath.WalkDir(root, func(filePath string, entry fs.DirEntry, walkErr error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if pipelineCtx.Err() != nil {
+			return pipelineCtx.Err()
 		}
 		if walkErr != nil {
 			walkIncomplete = true
 			relative, _ := filepath.Rel(root, filePath)
-			if err := s.recordError(ctx, runID, relative, "walk_error", walkErr.Error()); err != nil {
-				fatalErr = err
+			if err := sendResult(scanResult{
+				errorCode:    "walk_error",
+				errorMessage: walkErr.Error(),
+				job:          scanJob{relativePath: filepath.ToSlash(relative)},
+			}); err != nil {
 				return err
 			}
-			stats.Errors++
 			if entry != nil && entry.IsDir() {
 				return filepath.SkipDir
 			}
@@ -133,102 +232,68 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 		if _, supported := supportedExtensions[extension]; !supported {
 			return nil
 		}
-		stats.FilesSeen++
 
 		fileInfo, err := entry.Info()
 		if err != nil {
 			relative, _ := filepath.Rel(root, filePath)
-			if recordErr := s.recordError(ctx, runID, relative, "stat_error", err.Error()); recordErr != nil {
-				fatalErr = recordErr
-				return recordErr
-			}
-			stats.Errors++
 			walkIncomplete = true
-			return nil
+			return sendResult(scanResult{
+				seen:         true,
+				errorCode:    "stat_error",
+				errorMessage: err.Error(),
+				job:          scanJob{relativePath: filepath.ToSlash(relative)},
+			})
 		}
 		if !fileInfo.Mode().IsRegular() {
-			return nil
+			return sendResult(scanResult{seen: true, ignore: true})
 		}
 
 		relativePath, err := safeRelativePath(root, filePath)
 		if err != nil {
 			fatalErr = err
+			cancelPipeline()
 			return err
 		}
-		existing, found, err := s.existingFile(ctx, rootID, relativePath)
-		if err != nil {
-			fatalErr = err
-			return err
-		}
-		modifiedAtNS := fileInfo.ModTime().UnixNano()
-		if found && !options.Force && existing.Status == "indexed" &&
-			existing.Size == fileInfo.Size() && existing.ModifiedAtNS.Valid &&
-			existing.ModifiedAtNS.Int64 == modifiedAtNS {
-			if err := s.markObserved(ctx, existing.ID, runID, now); err != nil {
-				fatalErr = err
-				return err
-			}
-			stats.FilesSkipped++
+		job := scanJob{path: filePath, relativePath: relativePath, info: fileInfo}
+		select {
+		case jobs <- job:
 			return nil
+		case <-pipelineCtx.Done():
+			return pipelineCtx.Err()
 		}
-
-		parsed, err := readMetadata(filePath)
-		if err != nil {
-			if persistErr := s.persistUnreadable(ctx, rootID, relativePath, fileInfo, runID, now); persistErr != nil {
-				fatalErr = persistErr
-				return persistErr
-			}
-			if recordErr := s.recordError(ctx, runID, relativePath, "metadata_error", err.Error()); recordErr != nil {
-				fatalErr = recordErr
-				return recordErr
-			}
-			stats.Errors++
-			if found {
-				stats.FilesUpdated++
-			} else {
-				stats.FilesAdded++
-			}
-			return nil
-		}
-
-		hash, err := hashFile(ctx, filePath)
-		if err != nil {
-			if recordErr := s.recordError(ctx, runID, relativePath, "hash_error", err.Error()); recordErr != nil {
-				fatalErr = recordErr
-				return recordErr
-			}
-			stats.Errors++
-			walkIncomplete = true
-			return nil
-		}
-		added, err := s.persistFile(ctx, rootID, relativePath, fileInfo, hash, runID, now, options.ArtworkDir, parsed)
-		if err != nil {
-			fatalErr = fmt.Errorf("persist %s: %w", relativePath, err)
-			return fatalErr
-		}
-		if added {
-			stats.FilesAdded++
-		} else {
-			stats.FilesUpdated++
-		}
-		return nil
 	})
 
+	close(jobs)
+	workers.Wait()
+	close(results)
+	writer := <-writerDone
+	stats = writer.stats
+	stats.RootID = rootID
+	stats.RunID = runID
+	cancelPipeline()
+
+	if writer.err != nil && !errors.Is(writer.err, context.Canceled) &&
+		!errors.Is(writer.err, context.DeadlineExceeded) {
+		return fail(writer.err)
+	}
 	if fatalErr != nil {
 		return fail(fatalErr)
 	}
+	if ctx.Err() != nil {
+		stats.Status = "cancelled"
+		_ = s.finishRun(context.Background(), stats, ctx.Err().Error())
+		return stats, ctx.Err()
+	}
+	if writer.err != nil {
+		return fail(writer.err)
+	}
+
 	if walkErr != nil && !errors.Is(walkErr, context.Canceled) && !errors.Is(walkErr, context.DeadlineExceeded) {
 		walkIncomplete = true
 		if err := s.recordError(ctx, runID, "", "walk_error", walkErr.Error()); err != nil {
 			return fail(err)
 		}
 		stats.Errors++
-	}
-
-	if ctx.Err() != nil {
-		stats.Status = "cancelled"
-		_ = s.finishRun(context.Background(), stats, ctx.Err().Error())
-		return stats, ctx.Err()
 	}
 
 	// Do not mark anything missing after a partial traversal: inaccessible
@@ -255,6 +320,151 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 		return stats, err
 	}
 	return stats, nil
+}
+
+func (s *Scanner) prepareScanJob(
+	ctx context.Context,
+	rootID string,
+	options Options,
+	job scanJob,
+) scanResult {
+	result := scanResult{job: job, seen: true}
+	existing, found, err := s.existingFile(ctx, rootID, job.relativePath)
+	if err != nil {
+		result.fatalErr = err
+		return result
+	}
+	result.existing = existing
+	result.found = found
+
+	modifiedAtNS := job.info.ModTime().UnixNano()
+	if found && !options.Force && existing.Status == "indexed" &&
+		existing.Size == job.info.Size() && existing.ModifiedAtNS.Valid &&
+		existing.ModifiedAtNS.Int64 == modifiedAtNS {
+		result.skipped = true
+		return result
+	}
+
+	result.file, result.metadataErr = readMetadata(job.path)
+	return result
+}
+
+func (s *Scanner) writeScanResults(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	results <-chan scanResult,
+	rootID, runID, scannedAt string,
+	options Options,
+) scanWriterResult {
+	out := scanWriterResult{stats: Stats{RootID: rootID, RunID: runID, Status: "running"}}
+	batch := make([]scanResult, 0, scanWriteBatchSize)
+	artworkProcessed := make(map[string]bool)
+
+	flush := func() {
+		if out.err != nil || len(batch) == 0 {
+			return
+		}
+		delta, err := s.persistScanBatch(ctx, rootID, runID, scannedAt, options, batch, artworkProcessed)
+		if err != nil {
+			out.err = err
+			cancel()
+			batch = batch[:0]
+			return
+		}
+		out.stats.FilesSeen += delta.FilesSeen
+		out.stats.FilesAdded += delta.FilesAdded
+		out.stats.FilesUpdated += delta.FilesUpdated
+		out.stats.FilesSkipped += delta.FilesSkipped
+		out.stats.Errors += delta.Errors
+		batch = batch[:0]
+	}
+
+	for result := range results {
+		if out.err != nil {
+			continue
+		}
+		if result.fatalErr != nil {
+			out.err = result.fatalErr
+			cancel()
+			continue
+		}
+		batch = append(batch, result)
+		if len(batch) >= scanWriteBatchSize {
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+func (s *Scanner) persistScanBatch(
+	ctx context.Context,
+	rootID, runID, scannedAt string,
+	options Options,
+	batch []scanResult,
+	artworkProcessed map[string]bool,
+) (Stats, error) {
+	delta := Stats{}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return delta, fmt.Errorf("begin scanner batch transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, result := range batch {
+		if result.seen {
+			delta.FilesSeen++
+		}
+		if result.errorCode != "" {
+			if err := recordErrorTx(ctx, tx, runID, result.job.relativePath, result.errorCode, result.errorMessage); err != nil {
+				return Stats{}, err
+			}
+			delta.Errors++
+			continue
+		}
+		if result.ignore {
+			continue
+		}
+		if result.skipped {
+			if err := markObservedTx(ctx, tx, result.existing.ID, runID, scannedAt); err != nil {
+				return Stats{}, err
+			}
+			delta.FilesSkipped++
+			continue
+		}
+		if result.metadataErr != nil {
+			if err := persistUnreadableTx(ctx, tx, rootID, result.job.relativePath, result.job.info, runID, scannedAt); err != nil {
+				return Stats{}, err
+			}
+			if err := recordErrorTx(ctx, tx, runID, result.job.relativePath, "metadata_error", result.metadataErr.Error()); err != nil {
+				return Stats{}, err
+			}
+			delta.Errors++
+			if result.found {
+				delta.FilesUpdated++
+			} else {
+				delta.FilesAdded++
+			}
+			continue
+		}
+
+		if err := persistFileTx(
+			ctx, tx, result.job.path, rootID, result.job.relativePath, result.job.info,
+			runID, scannedAt, options.ArtworkDir, result.file, artworkProcessed,
+		); err != nil {
+			return Stats{}, fmt.Errorf("persist %s: %w", result.job.relativePath, err)
+		}
+		if result.found {
+			delta.FilesUpdated++
+		} else {
+			delta.FilesAdded++
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Stats{}, fmt.Errorf("commit scanner batch: %w", err)
+	}
+	return delta, nil
 }
 
 type existingFile struct {
@@ -306,6 +516,36 @@ func safeRelativePath(root, filePath string) (string, error) {
 		return "", fmt.Errorf("audio path escapes the configured library root")
 	}
 	return filepath.ToSlash(relative), nil
+}
+
+func markObservedTx(ctx context.Context, tx *sql.Tx, fileID, runID, scannedAt string) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE audio_files
+		SET last_scan_run_id=?,last_scanned_at=?,scan_status='indexed'
+		WHERE id=?
+	`, runID, scannedAt, fileID)
+	if err != nil {
+		return fmt.Errorf("mark file observed in scan: %w", err)
+	}
+	return nil
+}
+
+func recordErrorTx(ctx context.Context, tx *sql.Tx, runID, relativePath, code, message string) error {
+	id, err := newID()
+	if err != nil {
+		return err
+	}
+	if len(message) > 4000 {
+		message = message[:4000]
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO scan_errors(id,scan_run_id,relative_path,error_code,message)
+		VALUES(?,?,?,?,?)
+	`, id, runID, nullable(relativePath), code, message)
+	if err != nil {
+		return fmt.Errorf("record scan error: %w", err)
+	}
+	return nil
 }
 
 func (s *Scanner) markObserved(ctx context.Context, fileID, runID, scannedAt string) error {

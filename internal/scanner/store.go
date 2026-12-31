@@ -15,62 +15,50 @@ import (
 	"github.com/VlaK0r/music-server/internal/metadata"
 )
 
-func (s *Scanner) persistFile(
+func persistFileTx(
 	ctx context.Context,
+	tx *sql.Tx,
+	absolutePath string,
 	rootID, relativePath string,
 	info os.FileInfo,
-	contentHash, runID, scannedAt, artworkDir string,
+	runID, scannedAt, artworkDir string,
 	file metadata.File,
-) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("begin file transaction: %w", err)
-	}
-	defer tx.Rollback()
-
-	var previousID string
-	lookupErr := tx.QueryRowContext(ctx,
-		`SELECT id FROM audio_files WHERE library_root_id=? AND relative_path=?`,
-		rootID, relativePath).Scan(&previousID)
-	added := lookupErr == sql.ErrNoRows
-	if lookupErr != nil && lookupErr != sql.ErrNoRows {
-		return false, fmt.Errorf("check existing audio file: %w", lookupErr)
-	}
-
+	artworkProcessed map[string]bool,
+) error {
 	trackCreditID, err := ensureArtistCredit(ctx, tx, file, false)
 	if err != nil {
-		return false, err
+		return err
 	}
 	albumCreditID, err := ensureArtistCredit(ctx, tx, file, true)
 	if err != nil {
-		return false, err
+		return err
 	}
 
 	recordingID, err := ensureRecording(ctx, tx, file, filepath.Base(relativePath), trackCreditID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if recordingID != "" {
 		if err := ensureRecordingIdentifiers(ctx, tx, recordingID, file); err != nil {
-			return false, err
+			return err
 		}
 	}
 	releaseGroupID, err := ensureReleaseGroup(ctx, tx, file, albumCreditID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	releaseID, err := ensureRelease(ctx, tx, file, releaseGroupID, albumCreditID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	releaseTrackID, err := ensureReleaseTrack(ctx, tx, file, releaseID, recordingID, trackCreditID, filepath.Base(relativePath))
 	if err != nil {
-		return false, err
+		return err
 	}
 
-	newID, err := database.NewID()
+	fileID, err := database.NewID()
 	if err != nil {
-		return false, err
+		return err
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO audio_files(
@@ -78,12 +66,12 @@ func (s *Scanner) persistFile(
 			content_hash_sha256,container_format,audio_codec,duration_ms,bitrate_bps,
 			sample_rate_hz,channels,bits_per_sample,recording_id,release_track_id,
 			scan_status,last_scanned_at,last_scan_run_id
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'indexed',?,?)
+		) VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,'indexed',?,?)
 		ON CONFLICT(library_root_id,relative_path) DO UPDATE SET
 			file_name=excluded.file_name,
 			file_size_bytes=excluded.file_size_bytes,
 			modified_at_ns=excluded.modified_at_ns,
-			content_hash_sha256=excluded.content_hash_sha256,
+			content_hash_sha256=NULL,
 			container_format=excluded.container_format,
 			audio_codec=excluded.audio_codec,
 			duration_ms=excluded.duration_ms,
@@ -96,28 +84,27 @@ func (s *Scanner) persistFile(
 			scan_status='indexed',
 			last_scanned_at=excluded.last_scanned_at,
 			last_scan_run_id=excluded.last_scan_run_id
-	`, newID, rootID, relativePath, filepath.Base(relativePath), info.Size(), info.ModTime().UnixNano(),
-		contentHash, nullable(file.Properties.Container), nullable(file.Properties.Codec),
+	`, fileID, rootID, relativePath, filepath.Base(relativePath), info.Size(), info.ModTime().UnixNano(),
+		nullable(file.Properties.Container), nullable(file.Properties.Codec),
 		nullableInt(file.Properties.DurationMS), nullableInt(file.Properties.BitrateBPS),
 		nullableInt(file.Properties.SampleRateHz), nullableInt(file.Properties.Channels),
 		nullableInt(file.Properties.BitsPerSample), nullable(recordingID), nullable(releaseTrackID),
 		scannedAt, runID)
 	if err != nil {
-		return false, fmt.Errorf("upsert audio file: %w", err)
+		return fmt.Errorf("upsert audio file: %w", err)
 	}
 
-	var fileID string
 	if err := tx.QueryRowContext(ctx,
 		`SELECT id FROM audio_files WHERE library_root_id=? AND relative_path=?`,
 		rootID, relativePath).Scan(&fileID); err != nil {
-		return false, fmt.Errorf("read audio file ID after upsert: %w", err)
+		return fmt.Errorf("read audio file ID after upsert: %w", err)
 	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM file_tags WHERE audio_file_id=?`, fileID); err != nil {
-		return false, fmt.Errorf("replace file tags: %w", err)
+		return fmt.Errorf("replace file tags: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM audio_file_genres WHERE audio_file_id=?`, fileID); err != nil {
-		return false, fmt.Errorf("replace file genres: %w", err)
+		return fmt.Errorf("replace file genres: %w", err)
 	}
 
 	sourceFormat := file.Properties.Container
@@ -127,14 +114,14 @@ func (s *Scanner) persistFile(
 	for _, tag := range file.Tags {
 		tagID, err := database.NewID()
 		if err != nil {
-			return false, err
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO file_tags(
 				id,audio_file_id,source_format,source_tag_name,canonical_name,value_text,value_index
 			) VALUES(?,?,?,?,?,?,?)
 		`, tagID, fileID, sourceFormat, tag.SourceName, nullable(tag.CanonicalName), tag.Value, tag.ValueIndex); err != nil {
-			return false, fmt.Errorf("insert source tag %s[%d]: %w", tag.SourceName, tag.ValueIndex, err)
+			return fmt.Errorf("insert source tag %s[%d]: %w", tag.SourceName, tag.ValueIndex, err)
 		}
 	}
 
@@ -155,23 +142,75 @@ func (s *Scanner) persistFile(
 	for position, name := range genres {
 		genreID, err := ensureGenre(ctx, tx, name)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO audio_file_genres(audio_file_id,genre_id,position) VALUES(?,?,?)`,
 			fileID, genreID, position); err != nil {
-			return false, fmt.Errorf("link genre %q: %w", name, err)
+			return fmt.Errorf("link genre %q: %w", name, err)
+		}
+	}
+
+	if file.HasEmbeddedArtwork {
+		artworkKey := "directory:" + filepath.ToSlash(filepath.Dir(relativePath))
+		if releaseID != "" {
+			artworkKey = "release:" + releaseID
+		} else if releaseGroupID != "" {
+			artworkKey = "release-group:" + releaseGroupID
+		}
+		if !artworkProcessed[artworkKey] {
+			hasArtwork, err := hasReleaseArtwork(ctx, tx, releaseID, releaseGroupID)
+			if err != nil {
+				return err
+			}
+			if hasArtwork {
+				artworkProcessed[artworkKey] = true
+			} else {
+				images, err := metadata.ReadEmbeddedArtwork(absolutePath)
+				if err != nil {
+					return fmt.Errorf("read embedded artwork: %w", err)
+				}
+				if len(images) > 0 {
+					file.Artwork = images
+					artworkProcessed[artworkKey] = true
+				}
+			}
 		}
 	}
 
 	if err := persistArtwork(ctx, tx, artworkDir, fileID, releaseID, releaseGroupID, file.Artwork); err != nil {
-		return false, err
+		return err
 	}
+	return nil
+}
 
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit file transaction: %w", err)
+func hasReleaseArtwork(ctx context.Context, tx *sql.Tx, releaseID, releaseGroupID string) (bool, error) {
+	hasTarget := false
+	if releaseID != "" {
+		hasTarget = true
+		var exists int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM release_artwork WHERE release_id=?)`,
+			releaseID).Scan(&exists); err != nil {
+			return false, fmt.Errorf("check Release artwork: %w", err)
+		}
+		if exists == 0 {
+			return false, nil
+		}
 	}
-	return added, nil
+	if releaseGroupID != "" {
+		hasTarget = true
+		var exists int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM release_group_artwork WHERE release_group_id=?)`,
+			releaseGroupID).Scan(&exists); err != nil {
+			return false, fmt.Errorf("check Release Group artwork: %w", err)
+		}
+		if exists == 0 {
+			return false, nil
+		}
+	}
+	return hasTarget, nil
 }
 
 func ensureArtistCredit(ctx context.Context, tx *sql.Tx, file metadata.File, album bool) (string, error) {
@@ -775,18 +814,13 @@ func normalizeArtworkType(value string) string {
 	}
 }
 
-func (s *Scanner) persistUnreadable(
+func persistUnreadableTx(
 	ctx context.Context,
+	tx *sql.Tx,
 	rootID, relativePath string,
 	info os.FileInfo,
 	runID, scannedAt string,
 ) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin unreadable-file transaction: %w", err)
-	}
-	defer tx.Rollback()
-
 	id, err := database.NewID()
 	if err != nil {
 		return err
@@ -801,6 +835,7 @@ func (s *Scanner) persistUnreadable(
 			file_size_bytes=excluded.file_size_bytes,
 			modified_at_ns=excluded.modified_at_ns,
 			scan_status='unreadable',
+			content_hash_sha256=NULL,
 			last_scanned_at=excluded.last_scanned_at,
 			last_scan_run_id=excluded.last_scan_run_id
 	`, id, rootID, relativePath, filepath.Base(relativePath), info.Size(),
@@ -808,7 +843,7 @@ func (s *Scanner) persistUnreadable(
 	if err != nil {
 		return fmt.Errorf("store unreadable file: %w", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 func parsePositiveNumber(value string, fallback int) int {
