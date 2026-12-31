@@ -1,6 +1,6 @@
 # Music Library Data Model
 
-**Document version:** 0.3  
+**Document version:** 0.4  
 **Status:** Implemented as initial SQLite schema in migrations 0001 and 0002  
 **Database target:** SQLite
 
@@ -547,7 +547,7 @@ At minimum, plan indexes for:
 - artist-credit part ordering
 - scan-run lookup by root and start time
 
-Enable SQLite foreign-key enforcement on every connection. Migrations also validate MBID UUID shape and add triggers that reject an audio file whose `recording_id` conflicts with the Recording linked through its `release_track_id`. Use short write transactions. Scanner writes should be serialized or bounded because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
+Enable SQLite foreign-key enforcement on every connection. The Go catalogue repository normalizes and validates MBIDs before inserting them, while partial unique indexes prevent duplicate external identities. Database triggers reject an audio file whose `recording_id` conflicts with the Recording linked through its `release_track_id`. Use short write transactions. Scanner writes should be serialized or bounded because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
 
 Use explicit delete policies. Removing an indexed file should not delete a Recording that is still referenced by another file or Release Track. Prefer soft deletion or a controlled cleanup process for catalogue entities.
 
