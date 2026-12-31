@@ -31,7 +31,7 @@ docker compose pull
 docker compose up -d
 ```
 
-The default image is `ghcr.io/vlakor/music-server:latest`. The default HTTP port is bound to `127.0.0.1:8080`. The music directory is mounted read-only and the SQLite database/artwork are stored in the persistent Docker volume `music-server-data`.
+The default image is `ghcr.io/vlak0r/music-server:latest`. The default HTTP port is bound to `127.0.0.1:8080`. The music directory is mounted read-only and the SQLite database/artwork are stored in the persistent Docker volume `music-server-data`.
 
 If the GHCR package is private, authenticate once with a GitHub token that has `read:packages`. To allow unauthenticated pulls, change the package visibility to Public in GitHub Packages settings after its first publication. See [Docker deployment](docs/DOCKER.md).
 
@@ -117,7 +117,6 @@ go run ./cmd/music-server db migrate
 read -rsp "Initial owner password: " MUSIC_ADMIN_PASSWORD
 echo
 export MUSIC_ADMIN_PASSWORD
-
 go run ./cmd/music-server library init \
   --username owner \
   --name Music \
