@@ -57,13 +57,34 @@ type Identifiers struct {
 }
 
 type File struct {
-	Properties  Properties
-	Identifiers Identifiers
-	Tags        []Tag
-	Artwork     []Artwork
+	Properties          Properties
+	Identifiers         Identifiers
+	Tags                []Tag
+	Artwork             []Artwork
+	HasEmbeddedArtwork  bool
 }
 
-func Read(path string) (File, error) {
+func Read(path string) (File, error) { return read(path, true) }
+
+// ReadWithoutArtwork reads tags and audio properties without copying embedded image data.
+// The scanner uses this on every track and extracts artwork only when needed.
+func ReadWithoutArtwork(path string) (File, error) { return read(path, false) }
+
+// ReadEmbeddedArtwork extracts embedded images after the scanner has determined
+// that the corresponding release or album does not already have artwork.
+func ReadEmbeddedArtwork(path string) ([]Artwork, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve audio file path: %w", err)
+	}
+	rawProperties, err := taglib.ReadProperties(absolutePath)
+	if err != nil {
+		return nil, fmt.Errorf("read audio properties for artwork: %w", err)
+	}
+	return readEmbeddedArtwork(absolutePath, rawProperties.Images), nil
+}
+
+func read(path string, includeArtwork bool) (File, error) {
 	absolutePath, err := filepath.Abs(path)
 	if err != nil {
 		return File{}, fmt.Errorf("resolve audio file path: %w", err)
@@ -85,6 +106,7 @@ func Read(path string) (File, error) {
 	}
 
 	result := File{
+		HasEmbeddedArtwork: len(rawProperties.Images) > 0,
 		Properties: Properties{
 			Container:     container,
 			Codec:         codec,
@@ -123,7 +145,9 @@ func Read(path string) (File, error) {
 		ArtistMBIDs:      orderedMBIDs(rawTags["MUSICBRAINZ_ARTISTID"]),
 		AlbumArtistMBIDs: orderedMBIDs(rawTags["MUSICBRAINZ_ALBUMARTISTID"]),
 	}
-	result.Artwork = readEmbeddedArtwork(absolutePath, rawProperties.Images)
+	if includeArtwork {
+		result.Artwork = readEmbeddedArtwork(absolutePath, rawProperties.Images)
+	}
 	return result, nil
 }
 
