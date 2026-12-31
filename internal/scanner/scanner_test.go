@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -133,7 +132,8 @@ func TestScanRootPersistsPicardMetadataIncrementallyAndNeverWritesAudio(t *testi
 		t.Fatalf("unexpected first scan stats: %+v", first)
 	}
 
-	var audioID, recordingID, releaseTrackID, contentHash, sourceFormat string
+	var audioID, recordingID, releaseTrackID, sourceFormat string
+	var contentHash sql.NullString
 	var fileCount, tagCount, genreCount int
 	if err := db.QueryRowContext(ctx, `
 		SELECT id,recording_id,release_track_id,content_hash_sha256,container_format
@@ -141,9 +141,9 @@ func TestScanRootPersistsPicardMetadataIncrementallyAndNeverWritesAudio(t *testi
 	`, rootID, "Artist/Album/01.flac").Scan(&audioID, &recordingID, &releaseTrackID, &contentHash, &sourceFormat); err != nil {
 		t.Fatalf("read indexed audio file: %v", err)
 	}
-	if recordingID == "" || releaseTrackID == "" || len(contentHash) != 64 || sourceFormat != "flac" {
-		t.Fatalf("file was not fully normalized: recording=%q releaseTrack=%q hash=%q format=%q",
-			recordingID, releaseTrackID, contentHash, sourceFormat)
+	if recordingID == "" || releaseTrackID == "" || contentHash.Valid || sourceFormat != "flac" {
+		t.Fatalf("file was not fully normalized: recording=%q releaseTrack=%q hash_valid=%t format=%q",
+			recordingID, releaseTrackID, contentHash.Valid, sourceFormat)
 	}
 	if err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM audio_files WHERE library_root_id=?`, rootID).Scan(&fileCount); err != nil {
@@ -365,21 +365,5 @@ func TestScanRootRejectsSymbolicLinkRoot(t *testing.T) {
 	}
 	if status != "failed" {
 		t.Fatalf("scan status=%q, want failed", status)
-	}
-}
-
-func TestHashFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audio.bin")
-	data := []byte("sample audio file bytes")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := hashFile(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(data)
-	if got != hex.EncodeToString(sum[:]) {
-		t.Fatalf("hash=%s", got)
 	}
 }
