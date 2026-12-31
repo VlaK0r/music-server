@@ -1,6 +1,6 @@
 # Music Library Data Model
 
-**Document version:** 0.2  
+**Document version:** 0.3  
 **Status:** Implemented as initial SQLite schema in migrations 0001 and 0002  
 **Database target:** SQLite
 
@@ -84,7 +84,7 @@ Store recognized MBIDs in dedicated nullable columns on the corresponding entiti
 | `recordings` | Recording MBID |
 | `release_groups` | Release Group MBID |
 | `releases` | Release MBID |
-| `release_tracks` | Track MBID |
+| `release_tracks` | Release Track MBID |
 | `works` | Work MBID |
 
 Use a unique partial index for each MBID column where the value is not NULL. Store a canonical lower-case UUID representation with hyphens. When a tag reader encounters a valid 32-hex-character compact form or a 36-character hyphenated form, it may normalize it for matching; the original tag value must still be retained unchanged in `file_tags`. Invalid or ambiguous values remain raw tags and must not be promoted to entity identity.
@@ -339,7 +339,7 @@ One row represents one track-list entry on one medium of one release.
 
 - `id`
 - `medium_id` — FK to release_media
-- `musicbrainz_track_mbid` — nullable, unique when present
+- `musicbrainz_release_track_mbid` — Release Track MBID; nullable, unique when present
 - `recording_id` — nullable FK to recordings while local metadata is incomplete
 - `position` — sequential sort position on that medium
 - `track_number_text` — display/tag value, e.g. `03`, `3/12`, or `A1`
