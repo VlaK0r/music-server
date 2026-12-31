@@ -185,28 +185,32 @@ func persistFileTx(
 }
 
 func hasReleaseArtwork(ctx context.Context, tx *sql.Tx, releaseID, releaseGroupID string) (bool, error) {
-	var exists int
+	hasTarget := false
 	if releaseID != "" {
+		hasTarget = true
+		var exists int
 		if err := tx.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM release_artwork WHERE release_id=?)`,
 			releaseID).Scan(&exists); err != nil {
 			return false, fmt.Errorf("check Release artwork: %w", err)
 		}
-		if exists != 0 {
-			return true, nil
+		if exists == 0 {
+			return false, nil
 		}
 	}
 	if releaseGroupID != "" {
+		hasTarget = true
+		var exists int
 		if err := tx.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM release_group_artwork WHERE release_group_id=?)`,
 			releaseGroupID).Scan(&exists); err != nil {
 			return false, fmt.Errorf("check Release Group artwork: %w", err)
 		}
-		if exists != 0 {
-			return true, nil
+		if exists == 0 {
+			return false, nil
 		}
 	}
-	return false, nil
+	return hasTarget, nil
 }
 
 func ensureArtistCredit(ctx context.Context, tx *sql.Tx, file metadata.File, album bool) (string, error) {
@@ -831,6 +835,7 @@ func persistUnreadableTx(
 			file_size_bytes=excluded.file_size_bytes,
 			modified_at_ns=excluded.modified_at_ns,
 			scan_status='unreadable',
+			content_hash_sha256=NULL,
 			last_scanned_at=excluded.last_scanned_at,
 			last_scan_run_id=excluded.last_scan_run_id
 	`, id, rootID, relativePath, filepath.Base(relativePath), info.Size(),
