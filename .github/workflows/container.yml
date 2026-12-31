@@ -39,7 +39,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/vlakor/music-server
+          images: ghcr.io/vlak0r/music-server
           tags: |
             type=ref,event=branch
             type=ref,event=tag
