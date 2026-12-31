@@ -1,0 +1,10 @@
+.git
+.github
+.gitignore
+.data
+data
+*.db
+*.db-shm
+*.db-wal
+coverage.out
+coverage.html
