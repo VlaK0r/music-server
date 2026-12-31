@@ -6,6 +6,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    command: ["serve"]
     init: true
     restart: unless-stopped
     read_only: true
