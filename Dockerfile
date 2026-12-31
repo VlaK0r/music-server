@@ -11,10 +11,12 @@ COPY . .
 ARG TARGETOS
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o /out/music-server ./cmd/music-server
+    go build -trimpath -ldflags="-s -w" -o /out/music-server ./cmd/music-server \
+    && mkdir -p /out/data && chmod 0750 /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/music-server /music-server
+COPY --from=build --chown=65532:65532 /out/music-server /music-server
+COPY --from=build --chown=65532:65532 /out/data /data
 ENV MUSIC_DB_PATH=/data/music.db
 VOLUME ["/data"]
 USER nonroot:nonroot
