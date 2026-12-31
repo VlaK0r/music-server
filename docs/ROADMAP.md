@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** architecture and data-model review.
+**Current stage:** SQLite database foundation implemented; hosted CI is the next verification gate.
 
 ## Phase 0 — Architecture and repository foundation
 
@@ -9,7 +9,9 @@
 - [x] Architecture and metadata policy documented.
 - [x] API contract outline documented.
 - [x] Apache License 2.0 selected and added.
-- [x] Initial relational data model drafted in `docs/DATA_MODEL.md`.
+- [x] Initial relational data model documented in `docs/DATA_MODEL.md`.
+- [x] SQLite schema migrations, indexes, integrity triggers, Go connection/migration code, and initial catalogue repository added.
+- [x] Deterministic MusicBrainz/Picard fixture and database/catalogue integration tests added.
 - [ ] Review and approve architecture and data-model baseline.
 - [ ] Select contribution policy and add contribution guidance.
 
@@ -27,7 +29,8 @@
 ## Phase 2 — Metadata and library scanner
 
 - [ ] Implement format-specific metadata readers.
-- [ ] Add Picard-oriented metadata fixtures, including Recording vs Release Track MBID mapping.
+- [x] Add deterministic SQL fixture for Recording vs Release Track MBID mapping.
+- [ ] Add real audio files tagged with Picard for each supported container format.
 - [ ] Implement library roots and safe filesystem traversal.
 - [ ] Implement full scan and scan status.
 - [ ] Persist normalized catalogue and retained tags.
