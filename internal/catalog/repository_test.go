@@ -205,7 +205,6 @@ func TestRepositoryCreatesCatalogueRecordsAndRejectsTraversal(t *testing.T) {
 	}
 }
 
-
 func TestLocalReleaseEntitiesRemainUnmatchedWithoutMBIDs(t *testing.T) {
 	db := openCatalogTestDB(t)
 	ctx := context.Background()
