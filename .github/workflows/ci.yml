@@ -28,7 +28,14 @@ jobs:
           cache: true
 
       - name: Verify formatting
-        run: test -z "$(gofmt -l .)"
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "Files requiring gofmt:"
+            echo "$files"
+            while IFS= read -r file; do gofmt -d "$file"; done <<< "$files"
+            exit 1
+          fi
 
       - name: Download dependencies
         run: go mod download
