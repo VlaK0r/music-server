@@ -2,7 +2,7 @@ name: music-server
 
 services:
   music-server:
-    image: ${MUSIC_SERVER_IMAGE:-ghcr.io/vlakor/music-server:latest}
+    image: ${MUSIC_SERVER_IMAGE:-ghcr.io/vlak0r/music-server:latest}
     command: ["serve"]
     init: true
     restart: unless-stopped
