@@ -205,6 +205,65 @@ func TestRepositoryCreatesCatalogueRecordsAndRejectsTraversal(t *testing.T) {
 	}
 }
 
+
+func TestLocalReleaseEntitiesRemainUnmatchedWithoutMBIDs(t *testing.T) {
+	db := openCatalogTestDB(t)
+	ctx := context.Background()
+	r := NewRepository(db)
+
+	groupID, err := r.CreateReleaseGroup(ctx, "Local Album", "", "", "Album")
+	if err != nil {
+		t.Fatalf("CreateReleaseGroup(): %v", err)
+	}
+	var groupStatus string
+	if err := db.QueryRowContext(ctx,
+		`SELECT identity_status FROM release_groups WHERE id=?`, groupID,
+	).Scan(&groupStatus); err != nil {
+		t.Fatal(err)
+	}
+	if groupStatus != "unmatched" {
+		t.Fatalf("release group status=%q, want unmatched", groupStatus)
+	}
+
+	releaseID, err := r.CreateRelease(ctx, groupID, "Local Edition", "", "", "")
+	if err != nil {
+		t.Fatalf("CreateRelease(): %v", err)
+	}
+	var releaseStatus string
+	if err := db.QueryRowContext(ctx,
+		`SELECT identity_status FROM releases WHERE id=?`, releaseID,
+	).Scan(&releaseStatus); err != nil {
+		t.Fatal(err)
+	}
+	if releaseStatus != "unmatched" {
+		t.Fatalf("release status=%q, want unmatched", releaseStatus)
+	}
+
+	if _, err := r.CreateRelease(ctx, groupID, "   ", "", "", ""); err == nil {
+		t.Fatal("expected empty release title to be rejected")
+	}
+}
+
+func TestReleaseTrackCannotBeChangedToConflictingRecording(t *testing.T) {
+	db := openCatalogTestDB(t)
+	applyMusicBrainzFixture(t, db)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO recordings(id,title) VALUES(?,?)`,
+		"00000000-0000-4000-8000-000000000198", "Different Recording",
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, err := db.ExecContext(ctx,
+		`UPDATE release_tracks SET recording_id=? WHERE id=?`,
+		"00000000-0000-4000-8000-000000000198",
+		"00000000-0000-4000-8000-000000000080",
+	)
+	if err == nil {
+		t.Fatal("expected Release Track update to reject conflicting audio file Recording")
+	}
+}
+
 func TestNormalizeMBID(t *testing.T) {
 	got, err := NormalizeMBID("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	if err != nil {

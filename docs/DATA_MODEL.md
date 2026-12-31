@@ -1,6 +1,6 @@
 # Music Library Data Model
 
-**Document version:** 0.4  
+**Document version:** 0.5  
 **Status:** Implemented as initial SQLite schema in migrations 0001 and 0002  
 **Database target:** SQLite
 
@@ -108,7 +108,7 @@ The exact source frame/key varies by format and is mapped by a format adapter. D
 
 ## 5. Tables
 
-The following describes the implemented initial SQLite schema. Exact constraints and indexes live in `internal/database/migrations/0001_core.sql` and `0002_indexes_and_integrity.sql`; the Go migration runner records SHA-256 checksums in `schema_migrations`.
+The following describes the implemented initial SQLite schema. Exact constraints and indexes live in `internal/database/migrations/0001_core.sql`, `0002_indexes_and_integrity.sql`, and `0003_release_track_integrity.sql`; the Go migration runner records SHA-256 checksums in `schema_migrations`.
 
 ### 5.1 Server identity, ownership, and library roots
 
@@ -547,7 +547,7 @@ At minimum, plan indexes for:
 - artist-credit part ordering
 - scan-run lookup by root and start time
 
-Enable SQLite foreign-key enforcement on every connection. The Go catalogue repository normalizes and validates MBIDs before inserting them, while partial unique indexes prevent duplicate external identities. Database triggers reject an audio file whose `recording_id` conflicts with the Recording linked through its `release_track_id`. Use short write transactions. Scanner writes should be serialized or bounded because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
+Enable SQLite foreign-key enforcement on every connection. The Go catalogue repository normalizes and validates MBIDs before inserting them, while partial unique indexes prevent duplicate external identities. Database triggers reject an audio file whose `recording_id` conflicts with the Recording linked through its `release_track_id`, and reject changing a Release Track's Recording when existing files would become inconsistent. Use short write transactions. Scanner writes should be serialized or bounded because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
 
 Use explicit delete policies. Removing an indexed file should not delete a Recording that is still referenced by another file or Release Track. Prefer soft deletion or a controlled cleanup process for catalogue entities.
 

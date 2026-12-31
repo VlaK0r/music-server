@@ -222,13 +222,17 @@ func (r *Repository) CreateReleaseGroup(ctx context.Context, title, mbid, artist
 	if artistCreditID != "" {
 		credit = artistCreditID
 	}
+	identityStatus := "unmatched"
+	if normalized != nil {
+		identityStatus = "matched"
+	}
 	id, err := database.NewID()
 	if err != nil {
 		return "", err
 	}
 	_, err = r.db.ExecContext(ctx,
-		`INSERT INTO release_groups(id,musicbrainz_releasegroup_mbid,title,artist_credit_id,primary_type,identity_status) VALUES(?,?,?,?,?,'matched')`,
-		id, normalized, title, credit, nullableString(primaryType))
+		`INSERT INTO release_groups(id,musicbrainz_releasegroup_mbid,title,artist_credit_id,primary_type,identity_status) VALUES(?,?,?,?,?,?)`,
+		id, normalized, title, credit, nullableString(primaryType), identityStatus)
 	if err != nil {
 		return "", fmt.Errorf("create release group: %w", err)
 	}
@@ -236,6 +240,9 @@ func (r *Repository) CreateReleaseGroup(ctx context.Context, title, mbid, artist
 }
 
 func (r *Repository) CreateRelease(ctx context.Context, groupID, title, mbid, artistCreditID, releaseDate string) (string, error) {
+	if strings.TrimSpace(title) == "" {
+		return "", fmt.Errorf("release title is required")
+	}
 	var normalized, credit any
 	if mbid != "" {
 		value, err := NormalizeMBID(mbid)
@@ -247,13 +254,17 @@ func (r *Repository) CreateRelease(ctx context.Context, groupID, title, mbid, ar
 	if artistCreditID != "" {
 		credit = artistCreditID
 	}
+	identityStatus := "unmatched"
+	if normalized != nil {
+		identityStatus = "matched"
+	}
 	id, err := database.NewID()
 	if err != nil {
 		return "", err
 	}
 	_, err = r.db.ExecContext(ctx,
-		`INSERT INTO releases(id,release_group_id,musicbrainz_release_mbid,title,artist_credit_id,release_date_text,identity_status) VALUES(?,?,?,?,?,?,'matched')`,
-		id, groupID, normalized, title, credit, nullableString(releaseDate))
+		`INSERT INTO releases(id,release_group_id,musicbrainz_release_mbid,title,artist_credit_id,release_date_text,identity_status) VALUES(?,?,?,?,?,?,?)`,
+		id, groupID, normalized, title, credit, nullableString(releaseDate), identityStatus)
 	if err != nil {
 		return "", fmt.Errorf("create release: %w", err)
 	}
