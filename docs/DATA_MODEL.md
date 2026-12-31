@@ -1,7 +1,7 @@
 # Music Library Data Model
 
-**Document version:** 0.1  
-**Status:** Proposed relational model for review  
+**Document version:** 0.2  
+**Status:** Implemented as initial SQLite schema in migrations 0001 and 0002  
 **Database target:** SQLite
 
 ## 1. Purpose and design boundary
@@ -44,7 +44,7 @@ erDiagram
     AUDIO_FILES ||--o{ FILE_TAGS : contains
     AUDIO_FILES ||--o{ AUDIO_FILE_GENRES : classified_as
 
-    ALBUM_GROUPS ||--o{ RELEASES : groups
+    RELEASE_GROUPS ||--o{ RELEASES : groups
     RELEASES ||--|{ RELEASE_MEDIA : contains
     RELEASE_MEDIA ||--o{ RELEASE_TRACKS : lists
     RELEASE_TRACKS }o--o| RECORDINGS : references
@@ -53,7 +53,7 @@ erDiagram
     ARTIST_CREDITS ||--|{ ARTIST_CREDIT_PARTS : contains
     RECORDINGS }o--o| ARTIST_CREDITS : credited_to
     RELEASES }o--o| ARTIST_CREDITS : credited_to
-    ALBUM_GROUPS }o--o| ARTIST_CREDITS : credited_to
+    RELEASE_GROUPS }o--o| ARTIST_CREDITS : credited_to
     RELEASE_TRACKS }o--o| ARTIST_CREDITS : credited_to
 
     RECORDINGS ||--o{ RECORDING_WORKS : based_on
@@ -82,7 +82,7 @@ Store recognized MBIDs in dedicated nullable columns on the corresponding entiti
 |---|---|
 | `artists` | Artist MBID |
 | `recordings` | Recording MBID |
-| `album_groups` | Release Group MBID |
+| `release_groups` | Release Group MBID |
 | `releases` | Release MBID |
 | `release_tracks` | Track MBID |
 | `works` | Work MBID |
@@ -108,9 +108,17 @@ The exact source frame/key varies by format and is mapped by a format adapter. D
 
 ## 5. Tables
 
-The following is the logical schema. Exact SQL types, constraints, indexes, and migration ordering will be specified in migration files.
+The following describes the implemented initial SQLite schema. Exact constraints and indexes live in `internal/database/migrations/0001_core.sql` and `0002_indexes_and_integrity.sql`; the Go migration runner records SHA-256 checksums in `schema_migrations`.
 
-### 5.1 Ownership and library roots
+### 5.1 Server identity, ownership, and library roots
+
+#### `server_settings`
+
+- `setting_key` — primary key
+- `setting_value`
+- `updated_at`
+
+The `server_id` value is generated once and remains stable if the server is reached through different LAN, Internet, or VPN addresses.
 
 #### `users`
 
@@ -130,6 +138,14 @@ The initial setup flow creates one owner. Public registration is disabled.
 - `created_at`, `updated_at`
 
 A library is a logical collection and may contain more than one filesystem root.
+
+#### `library_access`
+
+- `library_id` — FK to libraries
+- `user_id` — FK to users
+- `permission` — `read`, `write`, or `admin`
+
+The owner relationship exists in `libraries.owner_user_id`; this join table is the future-compatible mechanism for granting other users access.
 
 #### `library_roots`
 
@@ -198,6 +214,7 @@ Many audio files can represent the same Recording. Do not merge two files into o
 
 #### `recording_isrcs`
 
+- `id` — local primary key
 - `recording_id` — FK to recordings
 - `isrc`
 - optional `source`
@@ -241,9 +258,9 @@ Artist credits may be attached independently to an album group, release, recordi
 
 ### 5.5 Local album groupings, releases, and media
 
-The application uses `album_groups` as its local browsing concept for an album-level grouping. When a MusicBrainz Release Group MBID is known, it is stored on that row. When it is not known, the row is explicitly local/unmatched; it must not be presented as a verified MusicBrainz entity.
+The application uses `release_groups` as its local browsing concept for an album-level grouping. When a MusicBrainz Release Group MBID is known, it is stored on that row. When it is not known, the row is explicitly local/unmatched; it must not be presented as a verified MusicBrainz entity.
 
-#### `album_groups`
+#### `release_groups`
 
 - `id`
 - `musicbrainz_release_group_mbid` — nullable, unique when present
@@ -255,14 +272,22 @@ The application uses `album_groups` as its local browsing concept for an album-l
 - `identity_source`
 - `created_at`, `updated_at`
 
-A local grouping may contain one or more local Release editions. If grouping is inferred only from tags or directory layout, retain that provenance and allow later correction.
+A local Release Group may contain one or more local Release editions. If grouping is inferred only from tags or directory layout, retain that provenance and allow later correction.
+
+#### `release_group_secondary_types`
+
+- `release_group_id` — FK to release_groups
+- `secondary_type` — e.g. compilation, live, soundtrack
+- `position` — preserves display order
+
+The primary type is stored on `release_groups`; multiple secondary types are stored as ordered child rows.
 
 #### `releases`
 
 One row represents a particular edition/issue in the local library.
 
 - `id`
-- `album_group_id` — FK to album_groups
+- `release_group_id` — FK to release_groups
 - `musicbrainz_release_mbid` — nullable, unique when present
 - `title`
 - `artist_credit_id` — nullable FK to artist_credits
@@ -402,7 +427,7 @@ Artwork bytes should normally live in the filesystem cache, not as large blobs i
 - `artwork_type` — front cover, back cover, artist image, other
 - `position`
 
-#### `album_group_artwork` and `release_artwork`
+#### `release_group_artwork` and `release_artwork`
 
 Join tables linking artwork assets to local album groups and release editions, with source and display order. Artwork obtained from a file is attributable to that file; artwork from an external service is separately attributed and cached under its own provenance.
 
@@ -459,7 +484,7 @@ A separate `scan_errors` table may retain per-file failure details without stori
 A studio recording appears on the original CD, a remastered CD, and a digital release.
 
 - One `recordings` row, identified by Recording MBID.
-- Several `album_groups`/ `releases` as the MusicBrainz data indicates.
+- Several `release_groups`/ `releases` as the MusicBrainz data indicates.
 - A separate `release_tracks` row for each release-medium position.
 - Each physical file points to its own release-track entry, while the files can share the same Recording.
 
@@ -508,6 +533,8 @@ A credit such as `Artist A feat. Artist B & Artist C` must not be reconstructed 
 At minimum, plan indexes for:
 
 - unique non-NULL MBIDs on each entity table
+- a partial unique index limiting the initial deployment to one `owner` account
+- `recording_isrcs(recording_id)` and `recording_isrcs(isrc)`
 - `audio_files(library_root_id, relative_path)` unique
 - `audio_files(recording_id)`
 - `audio_files(release_track_id)`
@@ -520,7 +547,7 @@ At minimum, plan indexes for:
 - artist-credit part ordering
 - scan-run lookup by root and start time
 
-Enable SQLite foreign-key enforcement. Use short write transactions. Scanner writes should be serialized or bounded because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
+Enable SQLite foreign-key enforcement on every connection. Migrations also validate MBID UUID shape and add triggers that reject an audio file whose `recording_id` conflicts with the Recording linked through its `release_track_id`. Use short write transactions. Scanner writes should be serialized or bounded because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
 
 Use explicit delete policies. Removing an indexed file should not delete a Recording that is still referenced by another file or Release Track. Prefer soft deletion or a controlled cleanup process for catalogue entities.
 
@@ -549,12 +576,13 @@ The MVP does **not** import the full MusicBrainz database, implement all MusicBr
 
 ## 10. Implementation sequence
 
-1. Approve this logical model.
-2. Translate the MVP tables into SQLite migrations with foreign keys, indexes, and constraints.
-3. Add repository interfaces and transaction tests.
-4. Build metadata fixtures from MusicBrainz Picard for each supported format.
-5. Implement scanner persistence using the model.
-6. Finalize API DTOs and OpenAPI schemas from the implemented resource boundaries.
+1. Review and approve the initial model.
+2. Initial SQLite migrations and indexes are implemented.
+3. The Go database package, checksum-aware migration runner, integrity checks, and initial catalogue repository are implemented.
+4. A deterministic SQL fixture and integration tests cover the central MusicBrainz relationships and Picard MBID mapping.
+5. Add real audio-file fixtures from Picard for each supported format.
+6. Implement scanner persistence using the model.
+7. Finalize API DTOs and OpenAPI schemas from the implemented resource boundaries.
 
 ## 11. Reference documentation
 
