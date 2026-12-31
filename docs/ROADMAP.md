@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** SQLite catalogue, metadata reader, first-run setup, and incremental read-only scanner implemented; HTTP API remains next.
+**Current stage:** SQLite catalogue, metadata reader, incremental scanner, and initial persistent HTTP process implemented; catalogue/streaming API remains next.
 
 ## Phase 0 — Architecture and repository foundation
 
@@ -23,7 +23,9 @@
 - [x] Add SQLite connection, WAL setup, migrations, and initial repository layer.
 - [x] Add stable server identity persistence.
 - [x] Add CLI commands for owner/library initialization, adding library roots, and scans.
-- [ ] Add HTTP health and server identity endpoints.
+- [x] Add HTTP health, readiness, and server identity endpoints.
+- [x] Add a persistent HTTP process with graceful shutdown.
+- [x] Add Docker Compose deployment with persistent data, read-only music mount, and healthcheck.
 - [x] Add CI for formatting, tests, static analysis, and ARM64/AMD64 cross-builds.
 - [x] Add Dockerfile and multi-architecture GHCR release workflow.
 

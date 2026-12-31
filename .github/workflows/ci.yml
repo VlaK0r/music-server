@@ -59,6 +59,9 @@ jobs:
           CGO_ENABLED: '0'
         run: go build -trimpath -o /tmp/music-server-amd64 ./cmd/music-server
 
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
       - name: Build runtime container image
         run: docker buildx build --platform linux/amd64 --load --tag music-server:ci .
 

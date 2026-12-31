@@ -20,5 +20,6 @@ COPY --from=build --chown=65532:65532 /out/data /data
 ENV MUSIC_DB_PATH=/data/music.db \
     MUSIC_ARTWORK_PATH=/data/artwork
 VOLUME ["/data"]
+EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/music-server"]

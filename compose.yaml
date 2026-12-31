@@ -1,0 +1,41 @@
+name: music-server
+
+services:
+  music-server:
+    image: music-server:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    environment:
+      MUSIC_DB_PATH: /data/music.db
+      MUSIC_ARTWORK_PATH: /data/artwork
+      MUSIC_LISTEN_ADDR: 0.0.0.0:8080
+    ports:
+      - "${MUSIC_SERVER_BIND:-127.0.0.1}:${MUSIC_SERVER_PORT:-8080}:8080"
+    volumes:
+      - music-data:/data
+      - "${MUSIC_LIBRARY_PATH:-./music}:/music:ro"
+    healthcheck:
+      test:
+        - CMD
+        - /music-server
+        - healthcheck
+        - --url
+        - http://127.0.0.1:8080/healthz
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  music-data:
+    name: music-server-data

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/VlaK0r/music-server/internal/database"
+	"github.com/VlaK0r/music-server/internal/httpapi"
 	"github.com/VlaK0r/music-server/internal/library"
 	"github.com/VlaK0r/music-server/internal/scanner"
 )
@@ -38,6 +41,10 @@ func run(args []string) error {
 		return runDB(args[1:])
 	case "library":
 		return runLibrary(args[1:])
+	case "serve":
+		return runServe(args[1:])
+	case "healthcheck":
+		return runHealthcheck(args[1:])
 	default:
 		return usageError()
 	}
@@ -252,6 +259,101 @@ func runLibraryScan(args []string) error {
 	return err
 }
 
+func runServe(args []string) error {
+	flags := newFlags("serve")
+	databasePath := flags.String("path", defaultDBPath(), "SQLite database file path")
+	listenAddress := flags.String("listen", envOrDefault("MUSIC_LISTEN_ADDR", ":8080"), "HTTP listen address")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
+	db, err := database.Open(startupCtx, *databasePath)
+	if err != nil {
+		cancelStartup()
+		return err
+	}
+	if _, err := database.Migrate(startupCtx, db); err != nil {
+		cancelStartup()
+		_ = db.Close()
+		return fmt.Errorf("apply database migrations: %w", err)
+	}
+	serverID, err := database.EnsureServerID(startupCtx, db)
+	cancelStartup()
+	if err != nil {
+		_ = db.Close()
+		return err
+	}
+	defer db.Close()
+
+	server := &http.Server{
+		Addr:              *listenAddress,
+		Handler:           httpapi.NewHandler(db, serverID, version),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serveErr := make(chan error, 1)
+	go func() {
+		log.Printf("music-server %s listening on %s (server_id=%s)", version, *listenAddress, serverID)
+		serveErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("HTTP server: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			_ = server.Close()
+			return fmt.Errorf("shutdown HTTP server: %w", err)
+		}
+		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("HTTP server: %w", err)
+		}
+		return nil
+	}
+}
+
+func runHealthcheck(args []string) error {
+	flags := newFlags("healthcheck")
+	url := flags.String("url", "http://127.0.0.1:8080/healthz", "health endpoint URL")
+	timeout := flags.Duration("timeout", 2*time.Second, "HTTP request timeout")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, *url, nil)
+	if err != nil {
+		return fmt.Errorf("create health request: %w", err)
+	}
+	response, err := (&http.Client{Timeout: *timeout}).Do(request)
+	if err != nil {
+		return fmt.Errorf("health request failed: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("health endpoint returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
 func newFlags(name string) *flag.FlagSet {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
@@ -272,9 +374,17 @@ func defaultArtworkPath() string {
 	return "./data/artwork"
 }
 
+func envOrDefault(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
 func usageError() error {
 	return fmt.Errorf(
-		"usage: music-server version | db migrate|status|check [--path ./data/music.db] | " +
+		"usage: music-server version | serve [--listen :8080] [--path ./data/music.db] | healthcheck [--url URL] | " +
+			"db migrate|status|check [--path ./data/music.db] | " +
 			"library init --root /music [--username owner --name Music] | " +
 			"library add-root --library-id ID --root /archive [--name Archive] | " +
 			"library scan --root-id ID [--force] (or set MUSIC_DB_PATH)",

@@ -1,6 +1,6 @@
 # Music Server
 
-Сервер, API, сканер музыкальной библиотеки, база данных и Docker-развёртывание.
+Сервер музыкальной библиотеки: база данных, чтение метаданных, сканер, HTTP-служба и Docker-развёртывание.
 
 A self-hosted music library and streaming server for the Music project.
 
@@ -15,7 +15,65 @@ A self-hosted music library and streaming server for the Music project.
 
 ## Project status
 
-**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, and incremental library scanner are implemented. The versioned HTTP API, search, authentication endpoints, and audio streaming remain future phases.
+**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner, and a persistent HTTP process with health/identity endpoints are implemented. The catalogue API, authentication endpoints, search, and audio streaming remain future phases.
+
+## Run with Docker Compose
+
+The repository includes a ready-to-build Compose deployment. Docker builds the image locally for the host architecture (including ARM64 Raspberry Pi).
+
+```sh
+git clone https://github.com/VlaK0r/music-server.git
+cd music-server
+
+cp .env.example .env
+mkdir -p music
+docker compose up -d --build
+```
+
+By default, the HTTP port is bound to `127.0.0.1:8080`. The music directory is mounted read-only and the SQLite database/artwork are stored in the persistent Docker volume `music-server-data`.
+
+Check that the container is running:
+
+```sh
+docker compose ps
+docker compose logs -f music-server
+curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/readyz
+curl http://127.0.0.1:8080/v1/server
+```
+
+On first start, the container automatically applies database migrations and creates a stable server ID. Initialize the owner and library once:
+
+```sh
+read -rsp "Initial owner password: " MUSIC_ADMIN_PASSWORD
+echo
+export MUSIC_ADMIN_PASSWORD
+
+docker compose run --rm -e MUSIC_ADMIN_PASSWORD music-server library init \
+  --username owner \
+  --name Music \
+  --root /music
+
+unset MUSIC_ADMIN_PASSWORD
+```
+
+Keep the printed **Library ID** and **Library root ID**. Scan the music library with:
+
+```sh
+docker compose run --rm music-server library scan --root-id <LIBRARY_ROOT_ID>
+```
+
+For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
+
+**Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the music catalogue or stream audio; those API phases are still in development.
+
+To stop the container without deleting data:
+
+```sh
+docker compose down
+```
+
+Do not use `docker compose down -v` unless you intend to delete the database and cached artwork volume.
 
 ## Documentation
 
@@ -23,23 +81,25 @@ A self-hosted music library and streaming server for the Music project.
 - [Architecture](docs/ARCHITECTURE.md)
 - [Data model](docs/DATA_MODEL.md)
 - [Database operations](docs/DATABASE.md)
+- [Docker deployment](docs/DOCKER.md)
 - [Metadata and MusicBrainz compatibility](docs/METADATA.md)
 - [API contract](docs/API_CONTRACT.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## Database bootstrap
 
+The service automatically applies embedded database migrations on startup. To inspect or check the database:
+
 ```sh
-go run ./cmd/music-server db migrate
-go run ./cmd/music-server db status
-go run ./cmd/music-server db check
+docker compose run --rm music-server db status
+docker compose run --rm music-server db check
 ```
 
-The default database is `./data/music.db`; set `MUSIC_DB_PATH` to override it. See [database operations](docs/DATABASE.md).
+The default database is `./data/music.db` outside Docker; in Compose it is persisted at `/data/music.db`. See [database operations](docs/DATABASE.md).
 
-## First library setup
+## First library setup without Docker
 
-The first-run command creates one owner account, a library, and its initial filesystem root. The root must already exist and must not be a symbolic link. Set a strong password through the environment; the CLI intentionally does not accept passwords as command-line arguments.
+For local Go development, the first-run command creates one owner account, a library, and its initial filesystem root. The root must already exist and must not be a symbolic link. Set a strong password through the environment; the CLI intentionally does not accept passwords as command-line arguments.
 
 ```sh
 go run ./cmd/music-server db migrate
@@ -54,15 +114,7 @@ go run ./cmd/music-server library init \
   --root /music
 ```
 
-Save the printed **Library root ID**. Use it for scanning:
-
-```sh
-go run ./cmd/music-server library scan --root-id <LIBRARY_ROOT_ID>
-```
-
-The scanner reads audio files without changing them. Add another directory with `library add-root --library-id <LIBRARY_ID> --root /archive`. An unchanged file is skipped using its size and modification time; `--force` rereads its metadata and recalculates its SHA-256 hash.
-
-Embedded artwork is stored separately under `./data/artwork` by default. Override it with `MUSIC_ARTWORK_PATH` or `--artwork-dir`. In Docker, mount `/data` as a writable volume and mount the music directory read-only.
+Embedded artwork is stored separately under `./data/artwork` by default. Override it with `MUSIC_ARTWORK_PATH` or `--artwork-dir`.
 
 ## Initial technology direction
 
