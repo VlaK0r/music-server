@@ -86,7 +86,7 @@ func makeTaggedFlac(t *testing.T, path string) {
 		taglib.MusicBrainzAlbumArtistID:  {"44444444-4444-4444-8444-444444444444"},
 		taglib.MusicBrainzWorkID:         {"55555555-5555-4555-8555-555555555555"},
 		taglib.ISRC:                      {"usabc2600001"},
-		"MUSICBRAINZ_DISCID":            {"DISC-123456"},
+		"MUSICBRAINZ_DISCID":             {"DISC-123456"},
 		"X_SCANNER_FIXTURE":              {"original"},
 	}, 0); err != nil {
 		t.Fatalf("tag FLAC fixture: %v", err)
