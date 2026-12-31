@@ -48,7 +48,7 @@ The reverse proxy is optional for trusted local-network use. Internet-facing dep
 - `internal/streaming`: safe file access, range requests, stream headers
 - `internal/artwork`: embedded/sidecar image extraction and cache
 - `internal/playlists`: playlist and ordered playlist-entry operations
-- `internal/storage`: database connection, repositories, migrations
+- `internal/database`: SQLite connection, embedded migrations, integrity checks, stable server identity
 - `internal/config`: configuration parsing and validation
 
 The exact package layout may evolve, but domain logic must not depend on HTTP handlers.
@@ -84,13 +84,14 @@ Suggested core records:
 - `users`: owner account now; future accounts later
 - `libraries`: logical music collections
 - `library_roots`: configured filesystem roots
-- `tracks`: local audio files and normalized searchable fields
-- `track_tags`: multi-valued canonical and source tag values
+- `audio_files`: local audio files and technical properties
+- `recordings` and `release_tracks`: separate catalogue entities, linked to physical files
+- `file_tags`: multi-valued canonical and source tag values, retained per physical file
 - `artists`: catalogue artist identities
 - `albums` / `releases`: local release grouping
 - `release_groups`: optional MusicBrainz Release Group identity
 - `genres`: normalized genre values
-- `track_artists` / `album_artists`: ordered many-to-many relations
+- `artist_credits` / `artist_credit_parts`: ordered artist names and join phrases
 - `artwork`: artwork metadata and cache references
 - `playlists` and `playlist_tracks`: user-owned ordered lists
 - `user_settings`: per-user preferences
