@@ -55,8 +55,8 @@ func readMigrations() ([]migrationFile, error) {
 		sum := sha256.Sum256(data)
 		files = append(files, migrationFile{
 			Migration: Migration{
-				Version: version,
-				Name: entry.Name(),
+				Version:  version,
+				Name:     entry.Name(),
 				Checksum: hex.EncodeToString(sum[:]),
 			},
 			SQL: string(data),

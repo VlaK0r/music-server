@@ -14,11 +14,17 @@ func EnsureServerID(ctx context.Context, db *sql.DB) (string, error) {
 	err := db.QueryRowContext(ctx,
 		`SELECT setting_value FROM server_settings WHERE setting_key='server_id'`,
 	).Scan(&existing)
-	if err == nil { return existing, nil }
-	if err != sql.ErrNoRows { return "", fmt.Errorf("read server ID: %w", err) }
+	if err == nil {
+		return existing, nil
+	}
+	if err != sql.ErrNoRows {
+		return "", fmt.Errorf("read server ID: %w", err)
+	}
 
 	candidate, err := newUUID()
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	if _, err := db.ExecContext(ctx, `
 		INSERT INTO server_settings(setting_key,setting_value)
 		VALUES('server_id',?)

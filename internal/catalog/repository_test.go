@@ -13,7 +13,9 @@ import (
 func openCatalogTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := database.Open(context.Background(), filepath.Join(t.TempDir(), "catalog.db"))
-	if err != nil { t.Fatalf("database.Open(): %v", err) }
+	if err != nil {
+		t.Fatalf("database.Open(): %v", err)
+	}
 	if _, err := database.Migrate(context.Background(), db); err != nil {
 		_ = db.Close()
 		t.Fatalf("database.Migrate(): %v", err)
@@ -25,7 +27,9 @@ func openCatalogTestDB(t *testing.T) *sql.DB {
 func applyMusicBrainzFixture(t *testing.T, db *sql.DB) {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("..", "..", "testdata", "musicbrainz_fixture.sql"))
-	if err != nil { t.Fatalf("read fixture: %v", err) }
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
 	if _, err := db.ExecContext(context.Background(), string(fixture)); err != nil {
 		t.Fatalf("apply fixture: %v", err)
 	}
@@ -35,7 +39,10 @@ func TestMusicBrainzFixturePreservesRelationshipsAndTags(t *testing.T) {
 	db := openCatalogTestDB(t)
 	applyMusicBrainzFixture(t, db)
 
-	checks := []struct { name, query string; want int }{
+	checks := []struct {
+		name, query string
+		want        int
+	}{
 		{"one shared recording", `SELECT COUNT(*) FROM recordings`, 1},
 		{"two editions in one release group", `SELECT COUNT(*) FROM releases WHERE release_group_id='00000000-0000-4000-8000-000000000040'`, 2},
 		{"two media in remastered release", `SELECT COUNT(*) FROM release_media WHERE release_id='00000000-0000-4000-8000-000000000051'`, 2},
@@ -51,7 +58,9 @@ func TestMusicBrainzFixturePreservesRelationshipsAndTags(t *testing.T) {
 			if err := db.QueryRowContext(context.Background(), tc.query).Scan(&got); err != nil {
 				t.Fatalf("query: %v", err)
 			}
-			if got != tc.want { t.Fatalf("got %d, want %d", got, tc.want) }
+			if got != tc.want {
+				t.Fatalf("got %d, want %d", got, tc.want)
+			}
 		})
 	}
 
@@ -61,7 +70,9 @@ func TestMusicBrainzFixturePreservesRelationshipsAndTags(t *testing.T) {
 		  (SELECT canonical_name FROM file_tags WHERE source_tag_name='MUSICBRAINZ_TRACKID' AND audio_file_id='00000000-0000-4000-8000-000000000100'),
 		  (SELECT canonical_name FROM file_tags WHERE source_tag_name='MUSICBRAINZ_RELEASETRACKID' AND audio_file_id='00000000-0000-4000-8000-000000000100')
 	`).Scan(&recordingTag, &releaseTrackTag)
-	if err != nil { t.Fatalf("read Picard mapping: %v", err) }
+	if err != nil {
+		t.Fatalf("read Picard mapping: %v", err)
+	}
 	if recordingTag != "musicbrainz_recordingid" || releaseTrackTag != "musicbrainz_trackid" {
 		t.Fatalf("Picard MBID mapping wrong: recording=%q releaseTrack=%q", recordingTag, releaseTrackTag)
 	}
@@ -72,7 +83,9 @@ func TestMusicBrainzFixturePreservesRelationshipsAndTags(t *testing.T) {
 		"00000000-0000-4000-8000-000000000020").Scan(&joinPhrase); err != nil {
 		t.Fatalf("read artist credit join phrase: %v", err)
 	}
-	if joinPhrase != " feat. " { t.Fatalf("join phrase=%q", joinPhrase) }
+	if joinPhrase != " feat. " {
+		t.Fatalf("join phrase=%q", joinPhrase)
+	}
 	if err := database.CheckIntegrity(context.Background(), db); err != nil {
 		t.Fatalf("integrity check: %v", err)
 	}
@@ -94,7 +107,9 @@ func TestAudioFileCannotContradictLinkedRecording(t *testing.T) {
 		"00000000-0000-4000-8000-000000000003", "bad.flac", "bad.flac", 10,
 		"00000000-0000-4000-8000-000000000199",
 		"00000000-0000-4000-8000-000000000080")
-	if err == nil { t.Fatal("expected integrity trigger to reject mismatched Recording") }
+	if err == nil {
+		t.Fatal("expected integrity trigger to reject mismatched Recording")
+	}
 }
 
 func TestRepositoryCreatesCatalogueRecordsAndRejectsTraversal(t *testing.T) {
@@ -103,50 +118,80 @@ func TestRepositoryCreatesCatalogueRecordsAndRejectsTraversal(t *testing.T) {
 	r := NewRepository(db)
 
 	userID, err := r.CreateUser(ctx, "owner", "$argon2id$test-placeholder", "owner")
-	if err != nil { t.Fatalf("CreateUser(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateUser(): %v", err)
+	}
 	libraryID, err := r.CreateLibrary(ctx, userID, "Music")
-	if err != nil { t.Fatalf("CreateLibrary(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateLibrary(): %v", err)
+	}
 	rootID, err := r.CreateLibraryRoot(ctx, libraryID, "/music", "Music")
-	if err != nil { t.Fatalf("CreateLibraryRoot(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateLibraryRoot(): %v", err)
+	}
 
 	artistID, err := r.CreateArtist(ctx, "Test Artist", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "Artist, Test")
-	if err != nil { t.Fatalf("CreateArtist(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateArtist(): %v", err)
+	}
 	creditID, err := r.CreateArtistCredit(ctx, "Test Artist feat. Guest", "Artist, Test feat. Guest", []ArtistCreditPart{
 		{ArtistID: artistID, CreditedName: "Test Artist", JoinPhrase: " feat. "},
 		{CreditedName: "Guest"},
 	})
-	if err != nil { t.Fatalf("CreateArtistCredit(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateArtistCredit(): %v", err)
+	}
 	length := int64(201000)
 	recordingID, err := r.CreateRecording(ctx, "Test Recording", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", creditID, &length)
-	if err != nil { t.Fatalf("CreateRecording(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateRecording(): %v", err)
+	}
 	if _, err := r.AddRecordingISRC(ctx, recordingID, "usabc2600001", "fixture"); err != nil {
 		t.Fatalf("AddRecordingISRC(): %v", err)
 	}
 	groupID, err := r.CreateReleaseGroup(ctx, "Test Album", "cccccccc-cccc-4ccc-8ccc-cccccccccccc", creditID, "Album")
-	if err != nil { t.Fatalf("CreateReleaseGroup(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateReleaseGroup(): %v", err)
+	}
 	releaseID, err := r.CreateRelease(ctx, groupID, "Test Album Deluxe", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", creditID, "2026-12")
-	if err != nil { t.Fatalf("CreateRelease(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateRelease(): %v", err)
+	}
 	mediumID, err := r.CreateMedium(ctx, releaseID, 1, "Digital Media", "Main")
-	if err != nil { t.Fatalf("CreateMedium(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateMedium(): %v", err)
+	}
 	releaseTrackID, err := r.CreateReleaseTrack(ctx, mediumID,
 		"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", recordingID, 1, "01", "Test Recording", creditID, &length)
-	if err != nil { t.Fatalf("CreateReleaseTrack(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateReleaseTrack(): %v", err)
+	}
 
 	fileID, err := r.CreateAudioFile(ctx, AudioFile{
 		LibraryRootID: rootID, RelativePath: "Artist/Album/01.flac", FileName: "01.flac",
 		FileSizeBytes: 12345, Container: "FLAC", Codec: "FLAC", DurationMS: &length,
 		RecordingID: recordingID, ReleaseTrackID: releaseTrackID,
 	})
-	if err != nil { t.Fatalf("CreateAudioFile(): %v", err) }
+	if err != nil {
+		t.Fatalf("CreateAudioFile(): %v", err)
+	}
 	if _, err := r.AddFileTag(ctx, FileTag{
 		AudioFileID: fileID, SourceFormat: "Vorbis Comments", SourceName: "MUSICBRAINZ_TRACKID",
 		CanonicalName: "musicbrainz_recordingid", Value: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-	}); err != nil { t.Fatalf("AddFileTag(): %v", err) }
+	}); err != nil {
+		t.Fatalf("AddFileTag(): %v", err)
+	}
 
 	playlistID, err := r.CreatePlaylist(ctx, userID, "Favorites", "test")
-	if err != nil { t.Fatalf("CreatePlaylist(): %v", err) }
-	if _, err := r.AddPlaylistItem(ctx, playlistID, fileID, 0); err != nil { t.Fatal(err) }
-	if _, err := r.AddPlaylistItem(ctx, playlistID, fileID, 1); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatalf("CreatePlaylist(): %v", err)
+	}
+	if _, err := r.AddPlaylistItem(ctx, playlistID, fileID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.AddPlaylistItem(ctx, playlistID, fileID, 1); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, bad := range []string{"../escape.flac", "Artist/../escape.flac", "/absolute.flac"} {
 		if _, err := r.CreateAudioFile(ctx, AudioFile{
@@ -155,12 +200,16 @@ func TestRepositoryCreatesCatalogueRecordsAndRejectsTraversal(t *testing.T) {
 			t.Errorf("expected unsafe path %q to be rejected", bad)
 		}
 	}
-	if err := database.CheckIntegrity(ctx, db); err != nil { t.Fatalf("integrity check: %v", err) }
+	if err := database.CheckIntegrity(ctx, db); err != nil {
+		t.Fatalf("integrity check: %v", err)
+	}
 }
 
 func TestNormalizeMBID(t *testing.T) {
 	got, err := NormalizeMBID("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
-	if err != nil { t.Fatalf("NormalizeMBID(): %v", err) }
+	if err != nil {
+		t.Fatalf("NormalizeMBID(): %v", err)
+	}
 	if got != "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" {
 		t.Fatalf("NormalizeMBID()=%q", got)
 	}
