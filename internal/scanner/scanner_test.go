@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -367,3 +368,42 @@ func TestScanRootRejectsSymbolicLinkRoot(t *testing.T) {
 		t.Fatalf("scan status=%q, want failed", status)
 	}
 }
+
+func TestScanRootUsesBoundedConcurrentMetadataReaders(t *testing.T) {
+	db, rootID := openScannerTestDB(t)
+	ctx := context.Background()
+	var root string
+	if err := db.QueryRowContext(ctx,
+		`SELECT configured_path FROM library_roots WHERE id=?`, rootID).Scan(&root); err != nil {
+		t.Fatal(err)
+	}
+
+	const trackCount = 4
+	for i := 0; i < trackCount; i++ {
+		path := filepath.Join(root, "Concurrent Artist", "Concurrent Album", fmt.Sprintf("%02d.flac", i+1))
+		makeTaggedFlac(t, path)
+		recordingID := fmt.Sprintf("%08x-cccc-4ccc-8ccc-cccccccccccc", i+1)
+		releaseTrackID := fmt.Sprintf("%08x-1111-4111-8111-111111111111", i+1)
+		if err := taglib.WriteTags(path, map[string][]string{
+			taglib.Title:                     {fmt.Sprintf("Concurrent Track %02d", i+1)},
+			taglib.TrackNumber:               {fmt.Sprintf("%02d/%02d", i+1, trackCount)},
+			taglib.MusicBrainzTrackID:        {recordingID},
+			taglib.MusicBrainzReleaseTrackID: {releaseTrackID},
+		}, 0); err != nil {
+			t.Fatalf("tag concurrent fixture %d: %v", i, err)
+		}
+	}
+
+	stats, err := New(db).ScanRoot(ctx, rootID, Options{Workers: trackCount})
+	if err != nil {
+		t.Fatalf("concurrent scan: %v", err)
+	}
+	if stats.Status != "completed" || stats.FilesSeen != trackCount ||
+		stats.FilesAdded != trackCount || stats.Errors != 0 {
+		t.Fatalf("unexpected concurrent scan stats: %+v", stats)
+	}
+	if err := database.CheckIntegrity(ctx, db); err != nil {
+		t.Fatalf("database integrity after concurrent scan: %v", err)
+	}
+}
+
