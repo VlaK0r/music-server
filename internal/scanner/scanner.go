@@ -346,14 +346,14 @@ func (s *Scanner) finishRun(ctx context.Context, stats Stats, lastError string) 
 		WHERE id=?
 	`, stats.Status, time.Now().UTC().Format(time.RFC3339Nano),
 		stats.FilesSeen, stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped,
-		stats.FilesMissing, stats.Errors, nullable(lastError), stats.RunID)
+		stats.FilesMissing, stats.Errors, nullableScanValue(lastError), stats.RunID)
 	if err != nil {
 		return fmt.Errorf("finish scan run: %w", err)
 	}
 	return nil
 }
 
-func nullable(value string) any {
+func nullableScanValue(value string) any {
 	if value == "" {
 		return nil
 	}
