@@ -228,7 +228,8 @@ func runLibraryScan(args []string) error {
 	flags := newFlags("library scan")
 	databasePath := flags.String("path", defaultDBPath(), "SQLite database file path")
 	rootID := flags.String("root-id", "", "configured library root ID")
-	force := flags.Bool("force", false, "reread tags and recalculate file hashes for every supported audio file")
+	force := flags.Bool("force", false, "reread tags and metadata for every supported audio file")
+	workers := flags.Int("workers", 0, "metadata reader workers (0 selects a CPU-aware default)")
 	artworkDir := flags.String("artwork-dir", defaultArtworkPath(), "directory for embedded artwork cache")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -251,6 +252,7 @@ func runLibraryScan(args []string) error {
 	fmt.Printf("Scanning library root %s...\n", *rootID)
 	stats, err := scanner.New(db).ScanRoot(ctx, *rootID, scanner.Options{
 		Force:      *force,
+		Workers:    *workers,
 		ArtworkDir: *artworkDir,
 	})
 	fmt.Printf("Run: %s | status: %s | seen: %d | added: %d | updated: %d | skipped: %d | missing: %d | errors: %d\n",
@@ -387,6 +389,6 @@ func usageError() error {
 			"db migrate|status|check [--path ./data/music.db] | " +
 			"library init --root /music [--username owner --name Music] | " +
 			"library add-root --library-id ID --root /archive [--name Archive] | " +
-			"library scan --root-id ID [--force] (or set MUSIC_DB_PATH)",
+			"library scan --root-id ID [--force] [--workers N] (or set MUSIC_DB_PATH)",
 	)
 }
