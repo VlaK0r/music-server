@@ -2,10 +2,7 @@ name: music-server
 
 services:
   music-server:
-    image: music-server:local
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${MUSIC_SERVER_IMAGE:-ghcr.io/vlakor/music-server:latest}
     command: ["serve"]
     init: true
     restart: unless-stopped

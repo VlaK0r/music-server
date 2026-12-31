@@ -19,7 +19,7 @@ A self-hosted music library and streaming server for the Music project.
 
 ## Run with Docker Compose
 
-The repository includes a ready-to-build Compose deployment. Docker builds the image locally for the host architecture (including ARM64 Raspberry Pi).
+GitHub Actions builds and publishes a multi-platform image to GitHub Container Registry on every push to `main`, on version tags, and on manual workflow dispatch. Docker automatically selects the correct image for AMD64 VPS hosts and ARM64 Raspberry Pi hosts.
 
 ```sh
 git clone https://github.com/VlaK0r/music-server.git
@@ -27,10 +27,13 @@ cd music-server
 
 cp .env.example .env
 mkdir -p music
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-By default, the HTTP port is bound to `127.0.0.1:8080`. The music directory is mounted read-only and the SQLite database/artwork are stored in the persistent Docker volume `music-server-data`.
+The default image is `ghcr.io/vlakor/music-server:latest`. The default HTTP port is bound to `127.0.0.1:8080`. The music directory is mounted read-only and the SQLite database/artwork are stored in the persistent Docker volume `music-server-data`.
+
+If the GHCR package is private, authenticate once with a GitHub token that has `read:packages`. To allow unauthenticated pulls, change the package visibility to Public in GitHub Packages settings after its first publication. See [Docker deployment](docs/DOCKER.md).
 
 Check that the container is running:
 
@@ -66,6 +69,13 @@ docker compose run --rm music-server library scan --root-id <LIBRARY_ROOT_ID>
 For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
 
 **Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the music catalogue or stream audio; those API phases are still in development.
+
+To update to a new image after a successful GitHub Actions publication:
+
+```sh
+docker compose pull
+docker compose up -d
+```
 
 To stop the container without deleting data:
 
@@ -138,9 +148,9 @@ Go toolchain and direct dependencies are pinned in `go.mod`; CI verifies the sel
 
 ## Build and tests
 
-The repository includes Go tests, CI checks for formatting and static analysis, and Linux ARM64/AMD64 cross-compilation. Tagged releases can publish a multi-platform image to GitHub Container Registry.
+The repository includes Go tests, CI checks for formatting and static analysis, and Linux ARM64/AMD64 cross-compilation. GitHub Actions also publishes tagged multi-platform images to GHCR.
 
-The Apache-2.0 license covers this project's own work; third-party dependencies keep their respective licenses. See [third-party notices](THIRD_PARTY_NOTICES.md).
+The Apache-2.0 license covers this project's own work; third-party dependencies keep their respective licenses. See `THIRD_PARTY_NOTICES.md`.
 
 ## License
 

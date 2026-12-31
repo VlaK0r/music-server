@@ -2,7 +2,9 @@
 
 ## What runs in the container
 
-The Compose service starts the persistent HTTP process. On startup it applies pending SQLite migrations, creates the stable server ID if this is a fresh database, and then listens on port 8080.
+The Compose service pulls the published multi-platform image from GitHub Container Registry (GHCR). GitHub Actions builds and publishes Linux AMD64 and ARM64 images on every push to `main`, on version tags (`v*`), and when manually dispatched.
+
+On startup the process applies pending SQLite migrations, creates the stable server ID if this is a fresh database, and then listens on port 8080.
 
 Operational endpoints:
 
@@ -23,12 +25,19 @@ The catalogue, authentication, search, artwork, and audio-streaming HTTP endpoin
 From the repository directory:
 
 ```sh
+git clone https://github.com/VlaK0r/music-server.git
+cd music-server
+
 cp .env.example .env
 mkdir -p music
-docker compose up -d --build
+
+docker compose pull
+docker compose up -d
 ```
 
-The Compose file builds for the native host architecture. It works on Linux AMD64 and ARM64, including a 64-bit Raspberry Pi OS installation.
+The published image is a multi-platform manifest. Docker automatically selects Linux AMD64 for a typical VPS or Linux ARM64 for a 64-bit Raspberry Pi. No Go toolchain or local source build is needed on the server.
+
+The default image is `ghcr.io/vlakor/music-server:latest`. Override it with `MUSIC_SERVER_IMAGE` in `.env` to pin a specific version or SHA tag.
 
 The default host binding is `127.0.0.1:8080`. Verify the deployment:
 
@@ -40,6 +49,16 @@ curl http://127.0.0.1:8080/readyz
 curl http://127.0.0.1:8080/v1/server
 ```
 
+## GHCR package access
+
+The first successful publish creates the package `ghcr.io/vlakor/music-server`. GitHub Container Registry packages may initially be private. To allow Raspberry Pi/VPS hosts to pull without credentials, open the repository's **Packages** section, open `music-server`, then use **Package settings → Change visibility → Public**.
+
+If you keep the package private, authenticate Docker on each host with a GitHub token that has `read:packages`:
+
+```sh
+echo "$GHCR_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
+```
+
 ## Configure the music directory
 
 Edit `.env`:
@@ -48,6 +67,7 @@ Edit `.env`:
 MUSIC_LIBRARY_PATH=/absolute/path/to/your/music
 MUSIC_SERVER_BIND=127.0.0.1
 MUSIC_SERVER_PORT=8080
+MUSIC_SERVER_IMAGE=ghcr.io/vlakor/music-server:latest
 ```
 
 The music directory is mounted at `/music` inside the container with read-only access. The scanner cannot alter the original audio files.
@@ -57,6 +77,7 @@ To make the service reachable on the LAN, change `MUSIC_SERVER_BIND` to the host
 After changing the Compose configuration:
 
 ```sh
+docker compose pull
 docker compose up -d
 ```
 
@@ -92,19 +113,21 @@ An ordinary scan skips unchanged files using size and modification time. The `--
 
 The service stores its SQLite database and artwork cache in the named volume `music-server-data`. One-shot CLI containers reuse this same volume.
 
-## Stop, update, and backup
+## Update, stop, and backup
+
+Pull the newest image published by GitHub Actions and recreate the container:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+To pin an immutable build, set `MUSIC_SERVER_IMAGE=ghcr.io/vlakor/music-server:sha-<commit>` in `.env` instead of `latest`.
 
 Stop the service while retaining all data:
 
 ```sh
 docker compose down
-```
-
-Start again after pulling source changes:
-
-```sh
-git pull
-docker compose up -d --build
 ```
 
 Do not remove the named volume when updating. `docker compose down -v` deletes the database and cached artwork.
@@ -113,6 +136,6 @@ For a consistent SQLite backup, stop the service first, then back up the named v
 
 ## Komodo deployment
 
-Create a Komodo Stack from this repository and use the root `compose.yaml`. Configure the Stack environment variables to match `.env.example`. Set `MUSIC_LIBRARY_PATH` to the host directory that contains the collection and make sure that directory is accessible to the Docker daemon. The Compose service builds the image locally and keeps its database/artwork in the persistent named volume.
+Create a Komodo Stack from this repository and use the root `compose.yaml`. Configure the Stack environment variables to match `.env.example`. Set `MUSIC_LIBRARY_PATH` to the host directory that contains the collection and make sure that directory is accessible to the Docker daemon. Komodo will pull the prebuilt GHCR image; there is no need to build the Go project on the host. Redeploy after a new image has been published, or run `docker compose pull` before restarting the Stack.
 
 If a reverse proxy runs in another container, the default host-loopback port binding will not be reachable from that container. Configure a shared Docker network and proxy to `music-server:8080`, or deliberately bind a host interface and firewall it. Do not expose the unauthenticated operational endpoints directly to the public Internet.
