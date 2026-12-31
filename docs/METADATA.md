@@ -1,6 +1,6 @@
 # Audio Metadata and MusicBrainz Compatibility
 
-**Document version:** 0.2  
+**Document version:** 0.3  
 **Compatibility target:** MusicBrainz Picard 3.x tagging conventions
 
 ## 1. Principles
