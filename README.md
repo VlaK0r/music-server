@@ -15,7 +15,7 @@ A self-hosted music library and streaming server for the Music project.
 
 ## Project status
 
-**Stage:** architecture and repository foundation, version 0.1. No production server functionality has been implemented yet.
+**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, and incremental library scanner are implemented. The versioned HTTP API, search, authentication endpoints, and audio streaming remain future phases.
 
 ## Documentation
 
@@ -37,6 +37,33 @@ go run ./cmd/music-server db check
 
 The default database is `./data/music.db`; set `MUSIC_DB_PATH` to override it. See [database operations](docs/DATABASE.md).
 
+## First library setup
+
+The first-run command creates one owner account, a library, and its initial filesystem root. The root must already exist and must not be a symbolic link. Set a strong password through the environment; the CLI intentionally does not accept passwords as command-line arguments.
+
+```sh
+go run ./cmd/music-server db migrate
+
+read -rsp "Initial owner password: " MUSIC_ADMIN_PASSWORD
+echo
+export MUSIC_ADMIN_PASSWORD
+
+go run ./cmd/music-server library init \
+  --username owner \
+  --name Music \
+  --root /music
+```
+
+Save the printed **Library root ID**. Use it for scanning:
+
+```sh
+go run ./cmd/music-server library scan --root-id <LIBRARY_ROOT_ID>
+```
+
+The scanner reads audio files without changing them. Add another directory with `library add-root --library-id <LIBRARY_ID> --root /archive`. An unchanged file is skipped using its size and modification time; `--force` rereads its metadata and recalculates its SHA-256 hash.
+
+Embedded artwork is stored separately under `./data/artwork` by default. Override it with `MUSIC_ARTWORK_PATH` or `--artwork-dir`. In Docker, mount `/data` as a writable volume and mount the music directory read-only.
+
 ## Initial technology direction
 
 - Go modular monolith
@@ -44,9 +71,9 @@ The default database is `./data/music.db`; set `MUSIC_DB_PATH` to override it. S
 - REST/JSON API with an OpenAPI contract
 - Docker deployment
 - HTTPS via a reverse proxy such as Caddy
-- GitHub Actions for tests and multi-platform container builds
+- GitHub Actions for real audio-container fixtures, tests, and multi-platform container builds
 
-Exact library and tool versions will be selected and pinned when implementation begins.
+Go toolchain and direct dependencies are pinned in `go.mod`; CI verifies the selected versions and transitive dependency checksums.
 
 ## Design principles
 

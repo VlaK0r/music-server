@@ -1,7 +1,7 @@
 # Music Library Data Model
 
-**Document version:** 0.5  
-**Status:** Implemented as initial SQLite schema in migrations 0001 and 0002  
+**Document version:** 0.6  
+**Status:** Implemented in SQLite migrations 0001–0005  
 **Database target:** SQLite
 
 ## 1. Purpose and design boundary
@@ -181,6 +181,7 @@ One row represents one file discovered on disk.
 - `recording_id` — nullable FK to recordings
 - `release_track_id` — nullable FK to release_tracks
 - `scan_status`, `last_scanned_at`
+- `last_scan_run_id` — FK to the scan run that last observed this file
 - `created_at`, `updated_at`
 
 Constraints and behavior:
@@ -240,6 +241,7 @@ An artist credit preserves how one or more artists are credited in a particular 
 - `id`
 - `display_name` — exact credited display string
 - `sort_name` — nullable
+- `identity_key` — nullable SHA-256 fingerprint of ordered names, MBIDs, display name, and sort name; unique when present
 - `created_at`
 
 #### `artist_credit_parts`
@@ -472,10 +474,10 @@ Store registered device metadata and revocable authentication sessions separatel
 - `library_root_id` — FK to library_roots
 - `status` — queued, running, completed, failed, cancelled
 - `started_at`, `finished_at`
-- `files_seen`, `files_added`, `files_updated`, `files_missing`, `errors_count`
+- `files_seen`, `files_added`, `files_updated`, `files_skipped`, `files_missing`, `errors_count`
 - `last_error` — nullable summary
 
-A separate `scan_errors` table may retain per-file failure details without storing sensitive absolute paths in public API responses.
+A separate `scan_errors` table retains per-file failure details. A file is marked missing only after a complete traversal; partial filesystem errors do not trigger missing-file detection. The scanner records the run that last observed each indexed path.
 
 ## 6. Important scenarios the schema must support
 
@@ -580,8 +582,8 @@ The MVP does **not** import the full MusicBrainz database, implement all MusicBr
 2. Initial SQLite migrations and indexes are implemented.
 3. The Go database package, checksum-aware migration runner, integrity checks, and initial catalogue repository are implemented.
 4. A deterministic SQL fixture and integration tests cover the central MusicBrainz relationships and Picard MBID mapping.
-5. Add real audio-file fixtures from Picard for each supported format.
-6. Implement scanner persistence using the model.
+5. The read-only TagLib reader, generated real-container fixtures, Picard MBID mapping, safe scanner, incremental rescans, artwork cache, and persistence are implemented.
+6. Validate additional fixtures produced directly by Picard desktop and extend the format matrix.
 7. Finalize API DTOs and OpenAPI schemas from the implemented resource boundaries.
 
 ## 11. Reference documentation

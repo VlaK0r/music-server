@@ -1,6 +1,6 @@
 # Server Architecture
 
-**Document version:** 0.1
+**Document version:** 0.2
 
 ## 1. Architectural style
 
@@ -40,10 +40,11 @@ The reverse proxy is optional for trusted local-network use. Internet-facing dep
 
 - `cmd/server`: executable and startup wiring
 - `internal/api`: routes, request/response DTOs, validation
-- `internal/auth`: owner setup, password hashing, tokens, authorization
+- `internal/auth`: Argon2id password hashing and password verification
+- `internal/library`: first-run owner setup and configured library roots
 - `internal/library`: library roots and catalogue operations
-- `internal/scanner`: filesystem traversal, scan jobs, change detection
-- `internal/metadata`: format-specific tag readers and canonical mapping
+- `internal/scanner`: symlink-safe filesystem traversal, scan jobs, incremental change detection, missing-file handling
+- `internal/metadata`: read-only TagLib/WASM metadata reader, Picard canonical mapping, embedded artwork extraction
 - `internal/catalog`: artists, albums/releases, tracks, genres, search
 - `internal/streaming`: safe file access, range requests, stream headers
 - `internal/artwork`: embedded/sidecar image extraction and cache
@@ -112,6 +113,10 @@ Format-specific readers map file tags into:
 Do not rewrite tags or audio files during scanning.
 
 Unknown textual tags must be retained. Unsupported binary frames must not be misrepresented as text; record their presence only when the parser can identify them safely. The original source file remains unchanged.
+
+The metadata reader uses `go.senan.xyz/taglib` (TagLib 2.1.1 through an embedded WebAssembly binary) and performs read-only tag/property/image operations. The scanner preserves every returned multi-value tag, maps Picard Recording and Release Track identifiers separately, and stores embedded artwork in a content-addressed cache.
+
+The scanner considers a file unchanged when its size and nanosecond modification time match the previous scan. It re-reads tags and recalculates SHA-256 for changed files or when a forced scan is requested. Files are marked missing only after a complete successful traversal; partial filesystem errors never trigger mass-missing updates.
 
 ## 7. Filesystem safety
 

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: Test and vet
+    name: Test, vet, and build
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -35,6 +35,9 @@ jobs:
 
       - name: Resolve and record dependencies
         run: go mod tidy
+
+      - name: Install FFmpeg for real audio-container fixtures
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Run tests
         run: go test -race -count=1 ./...
@@ -60,14 +63,14 @@ jobs:
         run: docker buildx build --platform linux/amd64 --load --tag music-server:ci .
 
       - name: Commit formatted source and dependency checksums
-        if: success()
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A -- '*.go' go.mod go.sum
             if ! git diff --cached --quiet; then
-              git commit -m "chore: format Go sources and add dependency checksums"
+              git commit -m "chore: format Go sources and update dependency checksums"
               git push
             fi
           fi

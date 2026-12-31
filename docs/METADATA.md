@@ -1,6 +1,6 @@
 # Audio Metadata and MusicBrainz Compatibility
 
-**Document version:** 0.3  
+**Document version:** 0.4  
 **Compatibility target:** MusicBrainz Picard 3.x tagging conventions
 
 ## 1. Principles
@@ -123,19 +123,30 @@ Initial read support should target:
 - Opus: Vorbis Comments
 - M4A/MP4: supported metadata atoms
 - APEv2: common text items
+- WavPack: audio properties and APEv2 text tags
 - WAV: supported RIFF INFO and ID3 metadata where present
 
 The same logical property may have different physical representations, e.g. ID3 frames, Vorbis comments, MP4 atoms, or APE items. Format adapters must map them to canonical names without losing the source name.
 
 Exact format coverage must be verified with fixture files created by Picard and other common tag editors. Unsupported frames must not crash or abort the whole library scan.
 
-## 6. ReplayGain
+## 6. Implemented reader
+
+The current Go implementation uses the pure-Go/WASM wrapper `go.senan.xyz/taglib` (TagLib 2.1.1). It calls only the read APIs: `ReadTags`, `ReadProperties`, and `ReadImageOptions`. Source audio files are never opened through a write API by the production scanner.
+
+TagLib maps supported native metadata into a multi-value key/value map. The server stores every returned value with its order and source key, and applies the Picard MusicBrainz distinction above before linking catalogue entities.
+
+CI creates short, real audio-container fixtures with FFmpeg and adds Picard-style tags to MP3, FLAC, M4A/AAC, Ogg Vorbis, Opus, WAV, and WavPack files. This is a deterministic integration suite, not a claim that every optional ID3 frame, MP4 atom, APE item, or plugin-specific field has been exhaustively verified.
+
+Embedded images are read separately from text tags, validated as supported images, and stored in a content-addressed artwork cache. Image metadata and associations are stored in the artwork tables; binary artwork is not inserted into `file_tags`.
+
+## 7. ReplayGain
 
 Recognize available ReplayGain values, including track and album gain and peak values, in the formats supported by the metadata readers.
 
 Keep stored values separate from the playback policy. The Android client is responsible for applying the selected normalization mode.
 
-## 7. Metadata fixture suite
+## 8. Metadata fixture suite
 
 Create test fixtures covering:
 
@@ -149,12 +160,12 @@ Create test fixtures covering:
 - ReplayGain track and album values
 - Embedded cover art
 - Unknown custom text tags and repeated values
-- At least one representative file per supported container/tag format
+- Real generated test files for MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, and WavPack; additional Picard-authored fixtures remain a separate validation task
 - Both hyphenated and compact MBID values where valid
 
 Fixtures should be generated or tagged with MusicBrainz Picard 3.x where practical. Tests must assert normalized values, correct MusicBrainz entity mapping, and retained source tag values.
 
-## 8. Reference documentation
+## 9. Reference documentation
 
 - [Picard basic tags](https://picard-docs.musicbrainz.org/en/latest/variables/tags_basic.html)
 - [Picard tag mapping](https://picard-docs.musicbrainz.org/en/latest/appendices/tag_mapping.html)

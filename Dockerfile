@@ -17,7 +17,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build --chown=65532:65532 /out/music-server /music-server
 COPY --from=build --chown=65532:65532 /out/data /data
-ENV MUSIC_DB_PATH=/data/music.db
+ENV MUSIC_DB_PATH=/data/music.db \
+    MUSIC_ARTWORK_PATH=/data/artwork
 VOLUME ["/data"]
 USER nonroot:nonroot
 ENTRYPOINT ["/music-server"]

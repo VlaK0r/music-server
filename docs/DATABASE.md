@@ -1,6 +1,6 @@
 # Database Operations
 
-**Document version:** 0.2
+**Document version:** 0.3
 
 ## SQLite driver
 

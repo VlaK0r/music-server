@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** SQLite database foundation implemented; hosted CI is the next verification gate.
+**Current stage:** SQLite catalogue, metadata reader, first-run setup, and incremental read-only scanner implemented; HTTP API remains next.
 
 ## Phase 0 — Architecture and repository foundation
 
@@ -19,22 +19,24 @@
 
 - [x] Translate the initial model into SQLite migrations and indexes.
 - [x] Initialize Go module and database CLI executable.
-- [ ] Add application configuration loading and validation.
+- [x] Add secure first-run owner/library/root initialization with Argon2id password hashing.
 - [x] Add SQLite connection, WAL setup, migrations, and initial repository layer.
 - [x] Add stable server identity persistence.
+- [x] Add CLI commands for owner/library initialization, adding library roots, and scans.
 - [ ] Add HTTP health and server identity endpoints.
 - [x] Add CI for formatting, tests, static analysis, and ARM64/AMD64 cross-builds.
 - [x] Add Dockerfile and multi-architecture GHCR release workflow.
 
 ## Phase 2 — Metadata and library scanner
 
-- [ ] Implement format-specific metadata readers.
-- [x] Add deterministic SQL fixture for Recording vs Release Track MBID mapping.
-- [ ] Add real audio files tagged with Picard for each supported container format.
-- [ ] Implement library roots and safe filesystem traversal.
-- [ ] Implement full scan and scan status.
-- [ ] Persist normalized catalogue and retained tags.
-- [ ] Implement incremental rescans and deletion detection.
+- [x] Implement the read-only TagLib metadata reader with multi-value tags and technical audio properties.
+- [x] Add Picard MusicBrainz key mapping for Recording, Release Track, Release, Release Group, Artist, and Work IDs.
+- [x] Generate real MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, and WavPack fixtures in CI using FFmpeg.
+- [ ] Validate an additional hand-tagged fixture set created with the Picard desktop application.
+- [x] Implement safe filesystem traversal; reject symlink roots and ignore symlinked files/directories.
+- [x] Implement full scans, scan history, per-file scan errors, and cancellation.
+- [x] Persist technical properties, source tags, normalized Recording/Release/Release Group/Release Track links, Artist Credits, ISRC, Work, genres, and embedded artwork.
+- [x] Implement incremental rescans by size and modification time, forced rescans, and missing-file detection after complete walks only.
 
 ## Phase 3 — Catalogue and streaming API
 
