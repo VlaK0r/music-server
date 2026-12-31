@@ -15,13 +15,14 @@
 
 ## Phase 1 — Server foundation
 
-- [ ] Translate the approved model into SQLite migrations.
-- [ ] Initialize Go module and executable.
-- [ ] Add configuration loading and validation.
-- [ ] Add SQLite connection, migrations, and repository layer.
-- [ ] Add health and server identity endpoints.
-- [ ] Add CI for formatting, tests, and static analysis.
-- [ ] Add Dockerfile and multi-architecture build workflow.
+- [x] Translate the initial model into SQLite migrations and indexes.
+- [x] Initialize Go module and database CLI executable.
+- [ ] Add application configuration loading and validation.
+- [x] Add SQLite connection, WAL setup, migrations, and initial repository layer.
+- [x] Add stable server identity persistence.
+- [ ] Add HTTP health and server identity endpoints.
+- [x] Add CI for formatting, tests, static analysis, and ARM64/AMD64 cross-builds.
+- [x] Add Dockerfile and multi-architecture GHCR release workflow.
 
 ## Phase 2 — Metadata and library scanner
 
