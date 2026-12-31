@@ -62,8 +62,30 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
 
-      - name: Build runtime container image
-        run: docker buildx build --platform linux/amd64 --load --tag music-server:ci .
+      - name: Build and smoke-test Docker Compose deployment
+        env:
+          MUSIC_SERVER_PORT: '18080'
+        run: |
+          mkdir -p music
+          cleanup() {
+            docker compose down -v
+          }
+          trap cleanup EXIT
+          docker compose up -d --build
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/readyz; then
+              ready=1
+              echo
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          curl --fail --silent http://127.0.0.1:18080/v1/server
+          echo
+          docker compose ps
 
       - name: Commit formatted source and dependency checksums
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
