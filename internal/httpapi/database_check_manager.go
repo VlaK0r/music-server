@@ -69,12 +69,13 @@ func (m *databaseCheckManager) start() (time.Time, error) {
 	m.startedAt = &startedAt
 	m.cancel = cancel
 	m.wg.Add(1)
-	go m.run(ctx, startedAt)
+	go m.run(ctx, cancel, startedAt)
 	return startedAt, nil
 }
 
-func (m *databaseCheckManager) run(ctx context.Context, startedAt time.Time) {
+func (m *databaseCheckManager) run(ctx context.Context, cancel context.CancelFunc, startedAt time.Time) {
 	defer m.wg.Done()
+	defer cancel()
 	err := database.CheckIntegrity(ctx, m.db)
 	checkedAt := time.Now().UTC()
 	result := &databaseCheckResultResponse{
