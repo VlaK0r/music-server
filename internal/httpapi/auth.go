@@ -26,53 +26,53 @@ const (
 )
 
 type apiErrorResponse struct {
-	Type string \`json:"type"\`
-	Title string \`json:"title"\`
-	Status int \`json:"status"\`
-	Code string \`json:"code"\`
-	Message string \`json:"message"\`
-	RequestID string \`json:"request_id"\`
+	Type string `json:"type"`
+	Title string `json:"title"`
+	Status int `json:"status"`
+	Code string `json:"code"`
+	Message string `json:"message"`
+	RequestID string `json:"request_id"`
 }
 
 type loginRequest struct {
-	Username string \`json:"username"\`
-	Password string \`json:"password"\`
-	ClientType string \`json:"client_type"\`
-	Platform string \`json:"platform"\`
-	DeviceName string \`json:"device_name"\`
-	DeviceID string \`json:"device_id,omitempty"\`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	ClientType string `json:"client_type"`
+	Platform string `json:"platform"`
+	DeviceName string `json:"device_name"`
+	DeviceID string `json:"device_id,omitempty"`
 }
 
 type apiUser struct {
-	ID string \`json:"id"\`
-	Username string \`json:"username"\`
-	Role string \`json:"role"\`
+	ID string `json:"id"`
+	Username string `json:"username"`
+	Role string `json:"role"`
 }
 
 type apiSession struct {
-	ID string \`json:"id"\`
-	DeviceID *string \`json:"device_id"\`
-	ExpiresAt string \`json:"expires_at"\`
-	Current bool \`json:"current"\`
+	ID string `json:"id"`
+	DeviceID *string `json:"device_id"`
+	ExpiresAt string `json:"expires_at"`
+	Current bool `json:"current"`
 }
 
 type loginResponse struct {
-	User apiUser \`json:"user"\`
-	Session apiSession \`json:"session"\`
-	AccessToken string \`json:"access_token,omitempty"\`
-	TokenType string \`json:"token_type,omitempty"\`
-	CSRFToken string \`json:"csrf_token,omitempty"\`
+	User apiUser `json:"user"`
+	Session apiSession `json:"session"`
+	AccessToken string `json:"access_token,omitempty"`
+	TokenType string `json:"token_type,omitempty"`
+	CSRFToken string `json:"csrf_token,omitempty"`
 }
 
 type currentSessionResponse struct {
-	User apiUser \`json:"user"\`
-	Session apiSession \`json:"session"\`
-	CSRFToken string \`json:"csrf_token,omitempty"\`
+	User apiUser `json:"user"`
+	Session apiSession `json:"session"`
+	CSRFToken string `json:"csrf_token,omitempty"`
 }
 
 type changePasswordRequest struct {
-	CurrentPassword string \`json:"current_password"\`
-	NewPassword string \`json:"new_password"\`
+	CurrentPassword string `json:"current_password"`
+	NewPassword string `json:"new_password"`
 }
 
 type authenticatedSession struct {
@@ -154,9 +154,9 @@ func (h *handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	var user apiUser
 	var passwordHash string
-	err := h.db.QueryRowContext(r.Context(), \`
+	err := h.db.QueryRowContext(r.Context(), `
 		SELECT id,username,role,password_hash FROM users WHERE username=? COLLATE NOCASE
-	\`, input.Username).Scan(&user.ID, &user.Username, &user.Role, &passwordHash)
+	`, input.Username).Scan(&user.ID, &user.Username, &user.Role, &passwordHash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "The login request could not be completed.")
 		return
@@ -191,9 +191,9 @@ func (h *handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		ttl = browserSessionTTL
 	}
 	expiresAt := now.Add(ttl)
-	_, err = h.db.ExecContext(r.Context(), \`
+	_, err = h.db.ExecContext(r.Context(), `
 		INSERT INTO auth_sessions(id,user_id,client_device_id,token_hash,expires_at) VALUES(?,?,?,?,?)
-	\`, sessionID, user.ID, deviceID, tokenHash, expiresAt.Format(time.RFC3339Nano))
+	`, sessionID, user.ID, deviceID, tokenHash, expiresAt.Format(time.RFC3339Nano))
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "A session could not be created.")
 		return
@@ -218,12 +218,12 @@ func (h *handler) upsertClientDevice(ctx context.Context, userID string, input l
 	if input.DeviceID != "" {
 		var existingID string
 		err := h.db.QueryRowContext(ctx,
-			\`SELECT id FROM client_devices WHERE id=? AND user_id=?\`,
+			`SELECT id FROM client_devices WHERE id=? AND user_id=?`,
 			input.DeviceID, userID).Scan(&existingID)
 		if err == nil {
-			_, err = h.db.ExecContext(ctx, \`
+			_, err = h.db.ExecContext(ctx, `
 				UPDATE client_devices SET device_name=?,platform=?,last_seen_at=? WHERE id=? AND user_id=?
-			\`, input.DeviceName, input.Platform, now.Format(time.RFC3339Nano), existingID, userID)
+			`, input.DeviceName, input.Platform, now.Format(time.RFC3339Nano), existingID, userID)
 			if err != nil {
 				return "", fmt.Errorf("update client device: %w", err)
 			}
@@ -237,9 +237,9 @@ func (h *handler) upsertClientDevice(ctx context.Context, userID string, input l
 	if err != nil {
 		return "", err
 	}
-	_, err = h.db.ExecContext(ctx, \`
+	_, err = h.db.ExecContext(ctx, `
 		INSERT INTO client_devices(id,user_id,device_name,platform,last_seen_at) VALUES(?,?,?,?,?)
-	\`, id, userID, input.DeviceName, input.Platform, now.Format(time.RFC3339Nano))
+	`, id, userID, input.DeviceName, input.Platform, now.Format(time.RFC3339Nano))
 	if err != nil {
 		return "", fmt.Errorf("create client device: %w", err)
 	}
@@ -259,7 +259,7 @@ func (h *handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := h.db.ExecContext(r.Context(),
-		\`UPDATE auth_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL\`,
+		`UPDATE auth_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL`,
 		time.Now().UTC().Format(time.RFC3339Nano), session.SessionID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "The session could not be revoked.")
@@ -319,7 +319,7 @@ func (h *handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	var currentHash string
 	if err := h.db.QueryRowContext(r.Context(),
-		\`SELECT password_hash FROM users WHERE id=?\`, session.UserID).Scan(&currentHash); err != nil {
+		`SELECT password_hash FROM users WHERE id=?`, session.UserID).Scan(&currentHash); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "The password could not be changed.")
 		return
 	}
@@ -340,13 +340,13 @@ func (h *handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(r.Context(),
-		\`UPDATE users SET password_hash=?,updated_at=? WHERE id=?\`, newHash, now, session.UserID); err != nil {
+		`UPDATE users SET password_hash=?,updated_at=? WHERE id=?`, newHash, now, session.UserID); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "The password could not be changed.")
 		return
 	}
-	if _, err := tx.ExecContext(r.Context(), \`
+	if _, err := tx.ExecContext(r.Context(), `
 		UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND id<>? AND revoked_at IS NULL
-	\`, now, session.UserID, session.SessionID); err != nil {
+	`, now, session.UserID, session.SessionID); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "Other sessions could not be revoked.")
 		return
 	}
@@ -358,22 +358,22 @@ func (h *handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 type deviceSessionResponse struct {
-	ID string \`json:"id"\`
-	DeviceID string \`json:"device_id"\`
-	ExpiresAt string \`json:"expires_at"\`
-	Current bool \`json:"current"\`
+	ID string `json:"id"`
+	DeviceID string `json:"device_id"`
+	ExpiresAt string `json:"expires_at"`
+	Current bool `json:"current"`
 }
 
 type deviceResponse struct {
-	ID string \`json:"id"\`
-	DeviceName string \`json:"device_name"\`
-	Platform string \`json:"platform"\`
-	LastSeenAt *string \`json:"last_seen_at"\`
-	Sessions []deviceSessionResponse \`json:"sessions"\`
+	ID string `json:"id"`
+	DeviceName string `json:"device_name"`
+	Platform string `json:"platform"`
+	LastSeenAt *string `json:"last_seen_at"`
+	Sessions []deviceSessionResponse `json:"sessions"`
 }
 
 type deviceListResponse struct {
-	Items []deviceResponse \`json:"items"\`
+	Items []deviceResponse `json:"items"`
 }
 
 func (h *handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
@@ -385,13 +385,13 @@ func (h *handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := h.db.QueryContext(r.Context(), \`
+	rows, err := h.db.QueryContext(r.Context(), `
 		SELECT d.id,d.device_name,d.platform,d.last_seen_at,s.id,s.expires_at,s.revoked_at
 		FROM client_devices d
 		LEFT JOIN auth_sessions s ON s.client_device_id=d.id
 		WHERE d.user_id=?
 		ORDER BY d.last_seen_at DESC,d.id,s.expires_at DESC
-	\`, session.UserID)
+	`, session.UserID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "Devices could not be loaded.")
 		return
@@ -450,10 +450,10 @@ func (h *handler) handleRevokeOwnDeviceSession(w http.ResponseWriter, r *http.Re
 	if !h.verifyCSRF(w, r, session) {
 		return
 	}
-	result, err := h.db.ExecContext(r.Context(), \`
+	result, err := h.db.ExecContext(r.Context(), `
 		UPDATE auth_sessions SET revoked_at=?
 		WHERE id=? AND client_device_id=? AND user_id=? AND revoked_at IS NULL
-	\`, time.Now().UTC().Format(time.RFC3339Nano), r.PathValue("sessionId"), r.PathValue("deviceId"), session.UserID)
+	`, time.Now().UTC().Format(time.RFC3339Nano), r.PathValue("sessionId"), r.PathValue("deviceId"), session.UserID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "The device session could not be revoked.")
 		return
@@ -474,11 +474,11 @@ func (h *handler) authenticateRequest(w http.ResponseWriter, r *http.Request) (a
 	}
 	var session authenticatedSession
 	var expiryText string
-	err := h.db.QueryRowContext(r.Context(), \`
+	err := h.db.QueryRowContext(r.Context(), `
 		SELECT s.id,s.user_id,u.username,u.role,s.client_device_id,s.expires_at
 		FROM auth_sessions s JOIN users u ON u.id=s.user_id
 		WHERE s.token_hash=? AND s.revoked_at IS NULL
-	\`, auth.HashSessionToken(token)).Scan(
+	`, auth.HashSessionToken(token)).Scan(
 		&session.SessionID, &session.UserID, &session.Username, &session.Role,
 		&session.DeviceID, &expiryText,
 	)
@@ -496,7 +496,7 @@ func (h *handler) authenticateRequest(w http.ResponseWriter, r *http.Request) (a
 	session.Browser = browser
 	if session.DeviceID.Valid {
 		_, _ = h.db.ExecContext(r.Context(),
-			\`UPDATE client_devices SET last_seen_at=? WHERE id=?\`,
+			`UPDATE client_devices SET last_seen_at=? WHERE id=?`,
 			time.Now().UTC().Format(time.RFC3339Nano), session.DeviceID.String)
 	}
 	return session, true
