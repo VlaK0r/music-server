@@ -419,3 +419,50 @@ func TestScanRootUsesBoundedConcurrentMetadataReaders(t *testing.T) {
 		t.Fatalf("database integrity after concurrent scan: %v", err)
 	}
 }
+
+
+func TestScanRootUpdatesPrecreatedQueuedRunAndPersistsFinalProgress(t *testing.T) {
+	db, rootID := openScannerTestDB(t)
+	ctx := context.Background()
+	var rootPath string
+	if err := db.QueryRowContext(ctx,
+		"SELECT configured_path FROM library_roots WHERE id=?", rootID).Scan(&rootPath); err != nil {
+		t.Fatal(err)
+	}
+	makeTaggedFlac(t, filepath.Join(rootPath, "Artist", "Album", "01.flac"))
+
+	runID, err := database.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO scan_runs(id,library_root_id,status,updated_at) VALUES(?,?,'queued',?)",
+		runID, rootID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	stats, err := New(db).ScanRoot(ctx, rootID, Options{RunID: runID})
+	if err != nil {
+		t.Fatalf("scan queued run: %v", err)
+	}
+	if stats.RunID != runID || stats.Status != "completed" || stats.FilesSeen != 1 ||
+		stats.FilesDiscovered != 1 || stats.FilesAdded != 1 {
+		t.Fatalf("unexpected queued-run stats: %+v", stats)
+	}
+
+	var storedID, status, updatedAt, currentPath string
+	var seen, discovered, added, skipped int64
+	if err := db.QueryRowContext(ctx,
+		"SELECT id,status,updated_at,current_relative_path,files_seen,files_discovered,files_added,files_skipped FROM scan_runs WHERE id=?",
+		runID).Scan(&storedID, &status, &updatedAt, &currentPath,
+		&seen, &discovered, &added, &skipped); err != nil {
+		t.Fatal(err)
+	}
+	if storedID != runID || status != "completed" || updatedAt == "" ||
+		currentPath != "Artist/Album/01.flac" || seen != 1 || discovered != 1 ||
+		added != 1 || skipped != 0 {
+		t.Fatalf("unexpected persisted scan progress: id=%q status=%q updated=%q path=%q seen=%d discovered=%d added=%d skipped=%d",
+			storedID, status, updatedAt, currentPath, seen, discovered, added, skipped)
+	}
+}
