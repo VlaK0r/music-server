@@ -90,7 +90,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/server", getOnly(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, serverInfoResponse{
 			ServerID: serverID, ApplicationVersion: version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans", "admin.database_integrity_check"},
 		})
 	}))
 
