@@ -91,7 +91,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/server", getOnly(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, serverInfoResponse{
 			ServerID: serverID, ApplicationVersion: version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "media.audio_stream", "media.artwork", "admin.library_scans", "admin.database_integrity_check"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "media.audio_stream", "media.artwork", "playlists.manage", "admin.library_scans", "admin.database_integrity_check"},
 		})
 	}))
 
@@ -127,6 +127,12 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/releases/{releaseId}/artwork", h.handleMediaReleaseArtwork)
 	mux.HandleFunc("/api/v1/album-groups/{albumGroupId}/artwork", h.handleMediaAlbumGroupArtwork)
 	mux.HandleFunc("/api/v1/artwork/{artworkId}", h.handleMediaArtwork)
+
+	// Authenticated user-owned playlists. Items may repeat; item IDs identify occurrences.
+	mux.HandleFunc("/api/v1/playlists", h.handlePlaylists)
+	mux.HandleFunc("/api/v1/playlists/{playlistId}", h.handlePlaylist)
+	mux.HandleFunc("/api/v1/playlists/{playlistId}/items", h.handlePlaylistItems)
+	mux.HandleFunc("/api/v1/playlists/{playlistId}/items/{itemId}", h.handleRemovePlaylistItem)
 
 	// Owner-only Admin APIs.
 	mux.HandleFunc("/api/v1/admin/overview", h.handleAdminOverview)
