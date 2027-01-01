@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"time"
@@ -18,6 +19,7 @@ type Handler struct {
 	dummyPasswordHash string
 	loginLimiter      *loginRateLimiter
 	scanManager       *scanManager
+	databaseCheckManager *databaseCheckManager
 	startedAt         time.Time
 	mux               http.Handler
 }
@@ -63,6 +65,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 		db: db, serverID: serverID, version: version,
 		dummyPasswordHash: dummyHash, loginLimiter: newLoginRateLimiter(),
 		scanManager: newScanManager(ctx, db, artworkDir),
+		databaseCheckManager: newDatabaseCheckManager(ctx, db),
 		startedAt:   time.Now(),
 	}
 
@@ -127,10 +130,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Shutdown cancels active scans and waits for their SQLite finalization.
 func (h *Handler) Shutdown(ctx context.Context) error {
-	if h.scanManager == nil {
-		return nil
+	var shutdownErrors []error
+	if h.scanManager != nil {
+		if err := h.scanManager.stopAll(ctx); err != nil {
+			shutdownErrors = append(shutdownErrors, err)
+		}
 	}
-	return h.scanManager.stopAll(ctx)
+	if h.databaseCheckManager != nil {
+		if err := h.databaseCheckManager.stop(ctx); err != nil {
+			shutdownErrors = append(shutdownErrors, err)
+		}
+	}
+	return errors.Join(shutdownErrors...)
 }
 
 func getOnly(next http.HandlerFunc) http.HandlerFunc {
