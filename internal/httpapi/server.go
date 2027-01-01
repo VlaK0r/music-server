@@ -91,7 +91,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/server", getOnly(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, serverInfoResponse{
 			ServerID: serverID, ApplicationVersion: version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "media.audio_stream", "media.artwork", "admin.library_scans", "admin.database_integrity_check"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "media.audio_stream", "media.artwork", "playback.queues", "playback.queue_sync", "playback.device_state", "admin.library_scans", "admin.database_integrity_check"},
 		})
 	}))
 
@@ -127,6 +127,17 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/releases/{releaseId}/artwork", h.handleMediaReleaseArtwork)
 	mux.HandleFunc("/api/v1/album-groups/{albumGroupId}/artwork", h.handleMediaAlbumGroupArtwork)
 	mux.HandleFunc("/api/v1/artwork/{artworkId}", h.handleMediaArtwork)
+
+	// Shared mutable playback queues. Queue contents are user-wide; playback state is device-scoped.
+	mux.HandleFunc("/api/v1/queue", h.handleCurrentQueue)
+	mux.HandleFunc("/api/v1/queues", h.handlePlaybackQueues)
+	mux.HandleFunc("/api/v1/queues/{queueId}", h.handlePlaybackQueue)
+	mux.HandleFunc("/api/v1/queues/{queueId}/items", h.handlePlaybackQueueItems)
+	mux.HandleFunc("/api/v1/queues/{queueId}/items/{itemId}", h.handlePlaybackQueueItem)
+	mux.HandleFunc("/api/v1/queue/save", h.handleSaveCurrentQueue)
+	mux.HandleFunc("/api/v1/queue/activate", h.handleActivatePlaybackQueue)
+	mux.HandleFunc("/api/v1/queue/state", h.handleUpdateDevicePlaybackState)
+	mux.HandleFunc("/api/v1/queue/consume", h.handleConsumePlaybackQueueItem)
 
 	// Owner-only Admin APIs.
 	mux.HandleFunc("/api/v1/admin/overview", h.handleAdminOverview)

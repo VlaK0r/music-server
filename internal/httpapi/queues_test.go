@@ -1,0 +1,175 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func insertPlaybackQueueTestFile(t *testing.T, fixture adminTestFixture, id, name string) {
+	t.Helper()
+	_, err := fixture.db.Exec(
+		"INSERT INTO audio_files(id,library_root_id,relative_path,file_name,file_size_bytes,modified_at_ns,container_format,audio_codec,scan_status) VALUES(?,?,?,?,?,?,'MP3','MPEG Audio','indexed')",
+		id, fixture.rootID, "queue-test/"+name, name, 1024, time.Now().UnixNano(),
+	)
+	if err != nil { t.Fatalf("insert queue test file: %v", err) }
+}
+
+func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000001"
+		fileB = "60000000-0000-4000-8000-000000000002"
+		fileC = "60000000-0000-4000-8000-000000000003"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "b.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileC, "c.mp3")
+
+	// First contact creates a device-local automatic queue without deleting anything.
+	initial := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if initial.Code != http.StatusOK { t.Fatalf("current queue status=%d body=%s", initial.Code, initial.Body.String()) }
+	var initialBody currentQueueResponse
+	if err := json.Unmarshal(initial.Body.Bytes(), &initialBody); err != nil { t.Fatal(err) }
+	oldAutomaticQueueID := initialBody.Queue.ID
+	if initialBody.Queue.Kind != "automatic" { t.Fatalf("new device queue kind=%q", initialBody.Queue.Kind) }
+
+	createBody, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"file_id": fileA}, {"file_id": fileB}, {"file_id": fileA},
+	}})
+	created := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createBody)
+	if created.Code != http.StatusCreated { t.Fatalf("create queue status=%d body=%s", created.Code, created.Body.String()) }
+	var queue playbackQueueDTO
+	if err := json.Unmarshal(created.Body.Bytes(), &queue); err != nil { t.Fatal(err) }
+	if queue.Kind != "automatic" || queue.ItemCount != 3 { t.Fatalf("unexpected new queue: %+v", queue) }
+
+	// The previous automatic queue is retained when a new one is opened.
+	listAfterCreate := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queues", fixture.token, nil)
+	var retained struct { Items []playbackQueueDTO `json:"items"` }
+	if listAfterCreate.Code != http.StatusOK { t.Fatalf("list queues status=%d body=%s", listAfterCreate.Code, listAfterCreate.Body.String()) }
+	if err := json.Unmarshal(listAfterCreate.Body.Bytes(), &retained); err != nil { t.Fatal(err) }
+	foundOld := false
+	for _, item := range retained.Items { if item.ID == oldAutomaticQueueID { foundOld = true } }
+	if !foundOld { t.Fatalf("previous automatic queue %s was lost", oldAutomaticQueueID) }
+
+	// Manual save supplies the name and upgrades the active queue in place.
+	saveBody, _ := json.Marshal(map[string]string{"name":"Road trip"})
+	saved := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queue/save", fixture.token, saveBody)
+	saved.Header().Set("If-Match", ""1"")
+	// Re-issue with the precondition header attached to the request.
+	saveReq := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/save", fixture.token, saveBody, map[string]string{"If-Match": ""1""})
+	if saveReq.Code != http.StatusOK { t.Fatalf("save queue status=%d body=%s", saveReq.Code, saveReq.Body.String()) }
+	if err := json.Unmarshal(saveReq.Body.Bytes(), &queue); err != nil { t.Fatal(err) }
+	if queue.Kind != "saved" || queue.Name == nil || *queue.Name != "Road trip" { t.Fatalf("manual name not applied: %+v", queue) }
+
+	// Mutating the named queue changes the same queue and preserves duplicates.
+	addBody, _ := json.Marshal(map[string]any{"file_id":fileC})
+	added := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":""2""})
+	if added.Code != http.StatusCreated { t.Fatalf("add queue item status=%d body=%s", added.Code, added.Body.String()) }
+	var addedItem playbackQueueItemDTO
+	if err := json.Unmarshal(added.Body.Bytes(), &addedItem); err != nil { t.Fatal(err) }
+	if addedItem.File.ID != fileC || addedItem.Position != 3 { t.Fatalf("unexpected added item: %+v", addedItem) }
+
+	// Consuming the currently playing occurrence removes that occurrence only.
+	beforeConsume := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var current currentQueueResponse
+	if err := json.Unmarshal(beforeConsume.Body.Bytes(), &current); err != nil { t.Fatal(err) }
+	if current.PlaybackState.CurrentItemID == nil { t.Fatal("initial current item is missing") }
+	consumeBody, _ := json.Marshal(map[string]string{"item_id":*current.PlaybackState.CurrentItemID})
+	consumed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
+		fixture.token, consumeBody, map[string]string{"If-Match":""3""})
+	if consumed.Code != http.StatusOK { t.Fatalf("consume item status=%d body=%s", consumed.Code, consumed.Body.String()) }
+	if err := json.Unmarshal(consumed.Body.Bytes(), &current); err != nil { t.Fatal(err) }
+	if current.Queue.ItemCount != 3 { t.Fatalf("consuming one occurrence left %d items, want 3", current.Queue.ItemCount) }
+	if current.PlaybackState.CurrentItemID == nil { t.Fatal("next item should become current after consume") }
+
+	itemsResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
+	var itemsPage struct {
+		Items []playbackQueueItemDTO `json:"items"`
+	}
+	if err := json.Unmarshal(itemsResponse.Body.Bytes(), &itemsPage); err != nil { t.Fatal(err) }
+	want := []string{fileB,fileA,fileC}
+	if len(itemsPage.Items) != len(want) { t.Fatalf("queue item count=%d, want %d", len(itemsPage.Items), len(want)) }
+	for i, item := range itemsPage.Items {
+		if item.Position != i || item.File.ID != want[i] { t.Fatalf("item %d got position=%d file=%s", i, item.Position, item.File.ID) }
+	}
+
+	// Save a device-specific position before another device opens the same queue.
+	stateBody, _ := json.Marshal(map[string]any{
+		"current_item_id": current.PlaybackState.CurrentItemID,
+		"position_ms": 12345, "playback_status":"paused",
+		"shuffle_enabled":true, "repeat_mode":"all",
+		"expected_revision":current.PlaybackState.Revision,
+	})
+	stateUpdated := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, stateBody)
+	if stateUpdated.Code != http.StatusOK { t.Fatalf("update playback state status=%d body=%s", stateUpdated.Code, stateUpdated.Body.String()) }
+
+	// A second login is a different device. It can discover and activate the same named queue.
+	_, secondLogin := performLogin(t, fixture.handler, "native", "android", "Second device")
+	secondQueues := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queues", secondLogin.AccessToken, nil)
+	if secondQueues.Code != http.StatusOK { t.Fatalf("second device list status=%d body=%s", secondQueues.Code, secondQueues.Body.String()) }
+	if !containsQueueID(t, secondQueues.Body.Bytes(), queue.ID) { t.Fatal("named queue is not visible from the second device") }
+	secondCurrent := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", secondLogin.AccessToken, nil)
+	if secondCurrent.Code != http.StatusOK { t.Fatalf("second device current status=%d body=%s", secondCurrent.Code, secondCurrent.Body.String()) }
+	var secondCurrentBody currentQueueResponse
+	if err := json.Unmarshal(secondCurrent.Body.Bytes(), &secondCurrentBody); err != nil { t.Fatal(err) }
+	activateBody, _ := json.Marshal(map[string]string{"queue_id":queue.ID})
+	activated := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/activate", secondLogin.AccessToken, activateBody)
+	if activated.Code != http.StatusOK { t.Fatalf("activate on second device status=%d body=%s", activated.Code, activated.Body.String()) }
+	if err := json.Unmarshal(activated.Body.Bytes(), &secondCurrentBody); err != nil { t.Fatal(err) }
+	if secondCurrentBody.Queue.ID != queue.ID || secondCurrentBody.PlaybackState.PositionMS != 0 {
+		t.Fatalf("second device did not get independent playback state: %+v", secondCurrentBody)
+	}
+
+	// Editing the shared queue from device two is visible on device one.
+	secondAdd := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+queue.ID+"/items", secondLogin.AccessToken, addBody, map[string]string{"If-Match":""4""})
+	if secondAdd.Code != http.StatusCreated { t.Fatalf("second-device queue edit status=%d body=%s", secondAdd.Code, secondAdd.Body.String()) }
+	firstCurrent := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if err := json.Unmarshal(firstCurrent.Body.Bytes(), &current); err != nil { t.Fatal(err) }
+	if current.PlaybackState.PositionMS != 12345 { t.Fatalf("first device playback position changed: %d", current.PlaybackState.PositionMS) }
+	firstItems := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
+	if err := json.Unmarshal(firstItems.Body.Bytes(), &itemsPage); err != nil { t.Fatal(err) }
+	if len(itemsPage.Items) != 4 { t.Fatalf("shared queue edit was not synced, count=%d", len(itemsPage.Items)) }
+
+	// Replaying a stale queue revision is rejected instead of silently overwriting device two's edit.
+	stale := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":""4""})
+	if stale.Code != http.StatusConflict { t.Fatalf("stale revision status=%d want 409 body=%s", stale.Code, stale.Body.String()) }
+}
+
+func TestPlaybackQueueRejectsUnauthenticatedAndUnavailableFiles(t *testing.T) {
+	fixture := setupAdminTest(t)
+	unauthorized := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queues", "", nil)
+	if unauthorized.Code != http.StatusUnauthorized { t.Fatalf("unauthorized status=%d", unauthorized.Code) }
+	body, _ := json.Marshal(map[string]any{"items":[]map[string]string{{"file_id":"60000000-0000-4000-8000-000000000099"}}})
+	unavailable := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, body)
+	if unavailable.Code != http.StatusNotFound { t.Fatalf("unavailable file status=%d body=%s", unavailable.Code, unavailable.Body.String()) }
+}
+
+func containsQueueID(t *testing.T, payload []byte, id string) bool {
+	t.Helper()
+	var response struct { Items []playbackQueueDTO `json:"items"` }
+	if err := json.Unmarshal(payload, &response); err != nil { t.Fatal(err) }
+	for _, item := range response.Items { if item.ID == id { return true } }
+	return false
+}
+
+// adminTestRequestWithHeaders keeps the standard auth/test request helper while
+// allowing queue revision preconditions to be sent.
+func adminTestRequestWithHeaders(t *testing.T, handler http.Handler, method, path, token string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(string(body)))
+	if token != "" { request.Header.Set("Authorization", "Bearer "+token) }
+	request.RemoteAddr = "192.0.2.21:12345"
+	for key, value := range headers { request.Header.Set(key,value) }
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response,request)
+	return response
+}
