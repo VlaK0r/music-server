@@ -1410,26 +1410,51 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   /admin/database/check:
+    get:
+      tags: [Admin]
+      operationId: adminGetDatabaseCheck
+      summary: Get integrity check status and latest result
+      description: Owner only. Returns immediately with the in-process job state and the last persisted result.
+      security:
+        - bearerAuth: []
+        - webSession: []
+      responses:
+        '200':
+          description: Current job state and latest completed result, if available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseCheckStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       tags: [Admin]
       operationId: adminRunDatabaseCheck
-      summary: Run SQLite integrity and foreign-key checks
-      description: Owner only. This is a read-only diagnostic operation. Browser clients must send X-CSRF-Token.
+      summary: Start SQLite integrity and foreign-key checks
+      description: Owner only. Starts a read-only background diagnostic job; poll the GET operation for its status and result. Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
         - webSession: []
           csrfToken: []
       responses:
-        '200':
-          description: Database integrity check result.
+        '202':
+          description: Database integrity check accepted and running.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DatabaseCheckResult'
+                $ref: '#/components/schemas/DatabaseCheckStatus'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: An integrity check is already running.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -2684,7 +2709,7 @@ components:
 
     DatabaseCheckResult:
       type: object
-      required: [status, checked_at]
+      required: [status, checked_at, duration_ms, messages, last_success_at]
       properties:
         status:
           type: string
@@ -2692,7 +2717,27 @@ components:
         checked_at:
           type: string
           format: date-time
+        duration_ms:
+          type: integer
+          minimum: 0
         messages:
           type: array
           items:
             type: string
+        last_success_at:
+          type: [string, 'null']
+          format: date-time
+
+    DatabaseCheckStatus:
+      type: object
+      required: [running, started_at, last_result]
+      properties:
+        running:
+          type: boolean
+        started_at:
+          type: [string, 'null']
+          format: date-time
+        last_result:
+          oneOf:
+            - $ref: '#/components/schemas/DatabaseCheckResult'
+            - type: 'null'

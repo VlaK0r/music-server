@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -142,7 +143,7 @@ func (h *Handler) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, adminOverviewResponse{
 		Server: serverInfoResponse{
 			ServerID: h.serverID, ApplicationVersion: h.version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans", "admin.database_integrity_check"},
 		},
 		UptimeSeconds: int64(time.Since(h.startedAt).Seconds()),
 		Database:      adminOverviewDatabase{Ready: true, SchemaVersion: schemaVersion},
@@ -408,26 +409,48 @@ func (h *Handler) handleAdminDatabaseStatus(w http.ResponseWriter, r *http.Reque
 			Version: migration.Version, Name: migration.Name, Applied: migration.Applied,
 		})
 	}
+	if h.databaseCheckManager != nil {
+		lastSuccessfulAt, err := h.databaseCheckManager.lastSuccessfulAt(r.Context())
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "database_check_status_failed", "The last database integrity check could not be loaded.")
+			return
+		}
+		result.LastIntegrityCheckAt = lastSuccessfulAt
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) handleAdminDatabaseCheck(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w, http.MethodPost)
-		return
+	switch r.Method {
+	case http.MethodGet:
+		if _, ok := h.requireOwner(w, r); !ok {
+			return
+		}
+		result, err := h.databaseCheckManager.status(r.Context())
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "database_check_status_failed", "Database integrity check status could not be loaded.")
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	case http.MethodPost:
+		if _, ok := h.requireOwnerMutation(w, r); !ok {
+			return
+		}
+		startedAt, err := h.databaseCheckManager.start()
+		if errors.Is(err, errDatabaseCheckRunning) {
+			writeAPIError(w, http.StatusConflict, "database_check_running", "A database integrity check is already running.")
+			return
+		}
+		if err != nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "database_check_unavailable", "A database integrity check could not be started.")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, databaseCheckStatusResponse{
+			Running: true, StartedAt: &startedAt,
+		})
+	default:
+		methodNotAllowedMethods(w, http.MethodGet, http.MethodPost)
 	}
-	if _, ok := h.requireOwnerMutation(w, r); !ok {
-		return
-	}
-	now := time.Now().UTC()
-	result := databaseCheckResponse{
-		Status: "ok", CheckedAt: now, Messages: []string{"SQLite integrity_check and foreign_key_check passed."},
-	}
-	if err := database.CheckIntegrity(r.Context(), h.db); err != nil {
-		result.Status = "failed"
-		result.Messages = []string{err.Error()}
-	}
-	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) adminLibraryExists(w http.ResponseWriter, r *http.Request, libraryID string) bool {
