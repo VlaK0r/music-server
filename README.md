@@ -28,7 +28,7 @@ Existing client repository: [VlaK0r/music-android](https://github.com/VlaK0r/mus
 
 ## Project status
 
-**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner with progress reporting, and a persistent HTTP process with health/identity endpoints are implemented. The authenticated catalogue/administration API and audio streaming are the next server phase; client applications are at architecture/documentation stage.
+**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner with progress reporting, multi-platform containers, and native/browser authentication are implemented. The first owner-only Admin library/scan API is in PR #6. Catalogue, playlists, artwork, audio streaming, and all client UIs remain future work; client repositories are currently at architecture/documentation stage.
 
 ## Run with Docker Compose
 
