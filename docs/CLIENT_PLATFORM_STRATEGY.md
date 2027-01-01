@@ -143,10 +143,10 @@ The proposed Desktop and Web repositories are planning names, not repositories a
 The first product release should provide:
 
 - A secure, usable server API.
+- An owner-only Admin panel for essential server/library/device operations.
 - Android playback and library browsing.
 - Desktop library browsing and playback.
 - Web library browsing and browser playback.
-- An owner-only Admin panel for essential server/library/device operations.
 
 The following remain outside the initial MVP unless separately approved:
 
@@ -161,10 +161,10 @@ The following remain outside the initial MVP unless separately approved:
 
 1. **Contract and platform foundation:** approve this strategy, reconcile endpoint naming, define resource DTOs, authentication, authorization, browser session security, pagination, errors, and OpenAPI.
 2. **Server API:** implement authentication/session management, catalogue/search/random APIs, library scan controls and status, artwork, authenticated byte-range streaming, and playlists.
-3. **Android MVP:** implement against the frozen contract; validate background playback, queue resilience, seeking, gapless behavior, ReplayGain, Bluetooth, and Android Auto.
-4. **Desktop MVP:** validate the technology prototype, then implement browsing, playback, queue, playlists, server profiles, and desktop controls.
-5. **Web MVP:** implement responsive browsing, search, playlists, and browser playback.
-6. **Admin MVP:** implement owner-only server overview, library/root management, scan progress/history/errors, device/session revocation, and safe database operations.
+3. **Admin MVP:** build the shared browser workspace foundations and deliver the owner-only server overview, library/root management, scan progress/history/errors, device/session revocation, and safe database operations. Admin comes first so the owner can operate the server independently of SSH/CLI.
+4. **Android MVP:** implement against the frozen contract; validate background playback, queue resilience, seeking, gapless behavior, ReplayGain, Bluetooth, and Android Auto.
+5. **Desktop prototype and MVP:** run a focused technology/packaging/playback/OS-integration spike in parallel with Android implementation. After accepting the spike, complete browsing, playback, queue, playlists, server profiles, and desktop controls.
+6. **Web MVP:** implement responsive browsing, search, playlists, and browser playback in the same browser workspace as Admin, while keeping Web a separate application.
 7. **Cross-client hardening:** contract compatibility, security review, backup/restore, performance, accessibility, supported OS/browser matrix, and first tagged release.
 
-The phases may overlap after the API contract is stable, but client teams must not independently invent server request/response semantics.
+The Admin and Android phases can proceed in sequence once the server API is ready. The Desktop prototype deliberately overlaps Android development to surface platform risks early. The Web client follows the proven browser workspace foundations established by Admin. Client teams must not independently invent server request/response semantics.
