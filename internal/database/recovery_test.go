@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 )
@@ -75,7 +76,8 @@ func TestRecoverInterruptedScans(t *testing.T) {
 	for id, want := range map[string]string{
 		apiID: "failed", staleCLIID: "failed", activeCLIID: "running",
 	} {
-		var status, message string
+		var status string
+		var message sql.NullString
 		if err := db.QueryRowContext(ctx,
 			"SELECT status,last_error FROM scan_runs WHERE id=?", id).Scan(&status, &message); err != nil {
 			t.Fatal(err)
@@ -83,8 +85,11 @@ func TestRecoverInterruptedScans(t *testing.T) {
 		if status != want {
 			t.Errorf("scan %s status=%q, want %q", id, status, want)
 		}
-		if want == "failed" && message == "" {
+		if want == "failed" && (!message.Valid || message.String == "") {
 			t.Errorf("recovered scan %s has no explanation", id)
+		}
+		if want == "running" && message.Valid {
+			t.Errorf("recent scan %s unexpectedly received an error: %q", id, message.String)
 		}
 	}
 	var finishedAt string
