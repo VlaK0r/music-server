@@ -242,18 +242,18 @@ func (h *Handler) findReleaseArtwork(r *http.Request, releaseID, userID string) 
 		query string
 		args  []any
 	}{
-		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_artwork ra "+
+		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_artwork ra " +
 			"JOIN artwork_assets a ON a.id=ra.artwork_id WHERE ra.release_id=? ORDER BY ra.position,a.id LIMIT 1",
 			[]any{releaseID}},
-		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_group_artwork rga "+
+		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_group_artwork rga " +
 			"JOIN artwork_assets a ON a.id=rga.artwork_id WHERE rga.release_group_id=? ORDER BY rga.position,a.id LIMIT 1",
 			[]any{groupID}},
-		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_media rm "+
-			"JOIN release_tracks rt ON rt.medium_id=rm.id "+
-			"JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' "+
-			"JOIN audio_file_artwork faa ON faa.audio_file_id=af.id "+
-			"JOIN artwork_assets a ON a.id=faa.artwork_id "+
-			"WHERE rm.release_id=? AND "+catalogVisibleFile("af")+" "+
+		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_media rm " +
+			"JOIN release_tracks rt ON rt.medium_id=rm.id " +
+			"JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' " +
+			"JOIN audio_file_artwork faa ON faa.audio_file_id=af.id " +
+			"JOIN artwork_assets a ON a.id=faa.artwork_id " +
+			"WHERE rm.release_id=? AND " + catalogVisibleFile("af") + " " +
 			"ORDER BY CASE faa.artwork_type WHEN 'front' THEN 0 ELSE 1 END,faa.position,a.id LIMIT 1",
 			append([]any{releaseID}, []any{userID, userID}...)},
 	}
@@ -285,18 +285,18 @@ func (h *Handler) findAlbumGroupArtwork(r *http.Request, groupID, userID string)
 		query string
 		args  []any
 	}{
-		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_group_artwork rga "+
+		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM release_group_artwork rga " +
 			"JOIN artwork_assets a ON a.id=rga.artwork_id WHERE rga.release_group_id=? ORDER BY rga.position,a.id LIMIT 1",
 			[]any{groupID}},
-		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM releases rel "+
-			"JOIN release_artwork ra ON ra.release_id=rel.id JOIN artwork_assets a ON a.id=ra.artwork_id "+
-			"WHERE rel.release_group_id=? AND "+catalogVisibleRelease("rel")+" ORDER BY ra.position,a.id LIMIT 1",
+		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM releases rel " +
+			"JOIN release_artwork ra ON ra.release_id=rel.id JOIN artwork_assets a ON a.id=ra.artwork_id " +
+			"WHERE rel.release_group_id=? AND " + catalogVisibleRelease("rel") + " ORDER BY ra.position,a.id LIMIT 1",
 			[]any{groupID, userID, userID}},
-		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM releases rel "+
-			"JOIN release_media rm ON rm.release_id=rel.id JOIN release_tracks rt ON rt.medium_id=rm.id "+
-			"JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' "+
-			"JOIN audio_file_artwork faa ON faa.audio_file_id=af.id JOIN artwork_assets a ON a.id=faa.artwork_id "+
-			"WHERE rel.release_group_id=? AND "+catalogVisibleFile("af")+" "+
+		{"SELECT a.id,a.sha256,a.mime_type,a.cache_relative_path FROM releases rel " +
+			"JOIN release_media rm ON rm.release_id=rel.id JOIN release_tracks rt ON rt.medium_id=rm.id " +
+			"JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' " +
+			"JOIN audio_file_artwork faa ON faa.audio_file_id=af.id JOIN artwork_assets a ON a.id=faa.artwork_id " +
+			"WHERE rel.release_group_id=? AND " + catalogVisibleFile("af") + " " +
 			"ORDER BY CASE faa.artwork_type WHEN 'front' THEN 0 ELSE 1 END,faa.position,a.id LIMIT 1",
 			[]any{groupID, userID, userID}},
 	}
