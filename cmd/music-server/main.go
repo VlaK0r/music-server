@@ -328,6 +328,21 @@ func runServe(args []string) error {
 		_ = db.Close()
 		return fmt.Errorf("apply database migrations: %w", err)
 	}
+	recoveredAt := time.Now().UTC().Format(time.RFC3339Nano)
+	recovered, err := db.ExecContext(startupCtx, `
+		UPDATE scan_runs
+		SET status='failed',finished_at=?,updated_at=?,
+		    last_error='API scan interrupted by a previous server process; start a new scan to retry.'
+		WHERE requested_via='api' AND status IN ('queued','running')
+	`, recoveredAt, recoveredAt)
+	if err != nil {
+		cancelStartup()
+		_ = db.Close()
+		return fmt.Errorf("recover interrupted API scans: %w", err)
+	}
+	if count, countErr := recovered.RowsAffected(); countErr == nil && count > 0 {
+		log.Printf("marked %d interrupted API scan(s) as failed", count)
+	}
 	serverID, err := database.EnsureServerID(startupCtx, db)
 	cancelStartup()
 	if err != nil {
