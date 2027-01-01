@@ -124,13 +124,26 @@ func TestScanRootPersistsPicardMetadataIncrementallyAndNeverWritesAudio(t *testi
 	beforeHash := sha256.Sum256(before)
 
 	service := New(db)
-	first, err := service.ScanRoot(ctx, rootID, Options{})
+	var progressSnapshots []Stats
+	first, err := service.ScanRoot(ctx, rootID, Options{
+		OnProgress: func(snapshot Stats) {
+			progressSnapshots = append(progressSnapshots, snapshot)
+		},
+	})
 	if err != nil {
 		t.Fatalf("first scan: %v", err)
 	}
 	if first.Status != "completed" || first.FilesSeen != 1 || first.FilesAdded != 1 ||
 		first.FilesUpdated != 0 || first.FilesSkipped != 0 || first.FilesMissing != 0 || first.Errors != 0 {
 		t.Fatalf("unexpected first scan stats: %+v", first)
+	}
+	if len(progressSnapshots) == 0 {
+		t.Fatal("scanner did not emit progress snapshots")
+	}
+	lastProgress := progressSnapshots[len(progressSnapshots)-1]
+	if lastProgress.Status != "completed" || lastProgress.FilesSeen != 1 ||
+		lastProgress.FilesDiscovered != 1 || lastProgress.CurrentPath != "Artist/Album/01.flac" {
+		t.Fatalf("unexpected final progress snapshot: %+v", lastProgress)
 	}
 
 	var audioID, recordingID, releaseTrackID, sourceFormat string
