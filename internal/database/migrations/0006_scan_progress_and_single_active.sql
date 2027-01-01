@@ -16,3 +16,7 @@ CREATE INDEX ix_scan_runs_status_updated
 CREATE UNIQUE INDEX ux_scan_runs_single_active_root
   ON scan_runs(library_root_id)
   WHERE status IN ('queued','running');
+
+ALTER TABLE scan_runs
+  ADD COLUMN requested_via TEXT NOT NULL DEFAULT 'cli'
+  CHECK(requested_via IN ('cli','api'));
