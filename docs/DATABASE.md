@@ -23,6 +23,8 @@ From the repository root:
 go run ./cmd/music-server db migrate
 go run ./cmd/music-server db status
 go run ./cmd/music-server db check
+# Override the default 15-minute timeout when needed
+ go run ./cmd/music-server db check --timeout 20m
 
 # Specify a database file
 go run ./cmd/music-server db migrate --path ./data/dev.db
@@ -33,7 +35,7 @@ go run ./cmd/music-server version
 
 - `db migrate` applies pending embedded migrations.
 - `db status` lists embedded migrations and checks applied checksums.
-- `db check` runs SQLite `integrity_check` and `foreign_key_check`.
+- `db check` runs SQLite `integrity_check` and `foreign_key_check` with a 15-minute default timeout; override it with `--timeout` (for example, `--timeout 20m`). The full integrity scan reads every database page and can take several minutes on a Raspberry Pi.
 
 ## Migration policy
 
@@ -54,7 +56,7 @@ The connection layer configures:
 - a 5-second busy timeout;
 - a bounded connection pool.
 
-WAL allows readers to continue while a writer is active, but SQLite still serializes write transactions. Scanner writes must remain short and bounded.
+WAL allows readers to continue while a writer is active, but SQLite still serializes write transactions. Scanner writes must remain short and bounded. The Admin database integrity check runs as a background job with a 15-minute server-side deadline; the browser polls its status, so the HTTP request is not held open for the duration of a full database scan. The latest result and last successful check timestamp are persisted in the database.
 
 ## Backup and restore
 
