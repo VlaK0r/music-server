@@ -328,6 +328,21 @@ func runServe(args []string) error {
 		_ = db.Close()
 		return fmt.Errorf("apply database migrations: %w", err)
 	}
+	recoveredAt := time.Now().UTC().Format(time.RFC3339Nano)
+	recovered, err := db.ExecContext(startupCtx, `
+		UPDATE scan_runs
+		SET status='failed',finished_at=?,updated_at=?,
+		    last_error='API scan interrupted by a previous server process; start a new scan to retry.'
+		WHERE requested_via='api' AND status IN ('queued','running')
+	`, recoveredAt, recoveredAt)
+	if err != nil {
+		cancelStartup()
+		_ = db.Close()
+		return fmt.Errorf("recover interrupted API scans: %w", err)
+	}
+	if count, countErr := recovered.RowsAffected(); countErr == nil && count > 0 {
+		log.Printf("marked %d interrupted API scan(s) as failed", count)
+	}
 	serverID, err := database.EnsureServerID(startupCtx, db)
 	cancelStartup()
 	if err != nil {
@@ -336,16 +351,17 @@ func runServe(args []string) error {
 	}
 	defer db.Close()
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	apiHandler := httpapi.NewHandlerWithContext(ctx, db, serverID, version, defaultArtworkPath())
 	server := &http.Server{
 		Addr:              *listenAddress,
-		Handler:           httpapi.NewHandler(db, serverID, version),
+		Handler:           apiHandler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -356,6 +372,9 @@ func runServe(args []string) error {
 	select {
 	case err := <-serveErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = apiHandler.Shutdown(shutdownCtx)
 			return fmt.Errorf("HTTP server: %w", err)
 		}
 		return nil
@@ -364,7 +383,11 @@ func runServe(args []string) error {
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			_ = server.Close()
+			_ = apiHandler.Shutdown(shutdownCtx)
 			return fmt.Errorf("shutdown HTTP server: %w", err)
+		}
+		if err := apiHandler.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("stop background scans: %w", err)
 		}
 		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("HTTP server: %w", err)

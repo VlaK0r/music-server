@@ -28,7 +28,7 @@ Existing client repository: [VlaK0r/music-android](https://github.com/VlaK0r/mus
 
 ## Project status
 
-**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner with progress reporting, and a persistent HTTP process with health/identity endpoints are implemented. The authenticated catalogue/administration API and audio streaming are the next server phase; client applications are at architecture/documentation stage.
+**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner with progress reporting, multi-platform containers, and native/browser authentication are implemented. The first owner-only Admin library/scan API is in PR #6. Catalogue, playlists, artwork, audio streaming, and all client UIs remain future work; client repositories are currently at architecture/documentation stage.
 
 ## Run with Docker Compose
 
@@ -83,7 +83,7 @@ The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite wri
 
 For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
 
-**Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the authenticated music catalogue, administration operations, or audio streaming.
+**Current API status:** the server exposes `/healthz`, `/readyz`, server identity, native/browser authentication, device/session management, and the initial owner-only Admin API for server overview, library roots, scan operations/progress/history/errors, and database checks. Catalogue/search, playlists, artwork delivery, and audio streaming remain under development.
 
 To update to a new image after a successful GitHub Actions publication:
 

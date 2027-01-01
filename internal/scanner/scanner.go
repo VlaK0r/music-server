@@ -22,6 +22,8 @@ type Scanner struct {
 }
 
 type Options struct {
+	// RunID is an optional pre-created queued scan run ID used by the HTTP scan manager.
+	RunID string
 	// Force rereads tags even when size and modification time did not change.
 	Force bool
 	// Workers is the maximum number of concurrent metadata readers. Zero selects a CPU-aware default.
@@ -121,18 +123,40 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 		return stats, err
 	}
 
-	runID, err := newID()
-	if err != nil {
-		return stats, err
+	runID := options.RunID
+	if runID == "" {
+		runID, err = newID()
+		if err != nil {
+			return stats, err
+		}
 	}
 	stats.RunID = runID
 	var discovered atomic.Int64
 	startedAt := time.Now().UTC()
-	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO scan_runs(id,library_root_id,status,started_at)
-		VALUES(?,?,'running',?)
-	`, runID, rootID, startedAt.Format(time.RFC3339Nano)); err != nil {
-		return stats, fmt.Errorf("create scan run: %w", err)
+	startedText := startedAt.Format(time.RFC3339Nano)
+	if options.RunID == "" {
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO scan_runs(id,library_root_id,status,started_at,updated_at)
+			VALUES(?,?,'running',?,?)
+		`, runID, rootID, startedText, startedText); err != nil {
+			return stats, fmt.Errorf("create scan run: %w", err)
+		}
+	} else {
+		result, err := s.db.ExecContext(ctx, `
+			UPDATE scan_runs
+			SET status='running',started_at=?,updated_at=?
+			WHERE id=? AND library_root_id=? AND status='queued'
+		`, startedText, startedText, runID, rootID)
+		if err != nil {
+			return stats, fmt.Errorf("activate queued scan run: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return stats, fmt.Errorf("check queued scan activation: %w", err)
+		}
+		if affected != 1 {
+			return stats, fmt.Errorf("queued scan run %q is no longer available", runID)
+		}
 	}
 
 	fail := func(cause error) (Stats, error) {
@@ -403,6 +427,12 @@ func (s *Scanner) writeScanResults(
 				break
 			}
 		}
+		if err := s.updateRunProgress(ctx, out.stats); err != nil {
+			out.err = fmt.Errorf("persist scan progress: %w", err)
+			cancel()
+			batch = batch[:0]
+			return
+		}
 		if options.OnProgress != nil {
 			options.OnProgress(out.stats)
 		}
@@ -609,16 +639,34 @@ func (s *Scanner) recordError(ctx context.Context, runID, relativePath, code, me
 }
 
 func (s *Scanner) finishRun(ctx context.Context, stats Stats, lastError string) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE scan_runs
-		SET status=?,finished_at=?,files_seen=?,files_added=?,files_updated=?,
-			files_skipped=?,files_missing=?,errors_count=?,last_error=?
+		SET status=?,finished_at=?,updated_at=?,files_seen=?,files_added=?,files_updated=?,
+			files_skipped=?,files_missing=?,errors_count=?,files_discovered=?,
+			current_relative_path=?,last_error=?
 		WHERE id=?
-	`, stats.Status, time.Now().UTC().Format(time.RFC3339Nano),
+	`, stats.Status, now, now,
 		stats.FilesSeen, stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped,
-		stats.FilesMissing, stats.Errors, nullableScanValue(lastError), stats.RunID)
+		stats.FilesMissing, stats.Errors, stats.FilesDiscovered,
+		nullableScanValue(stats.CurrentPath), nullableScanValue(lastError), stats.RunID)
 	if err != nil {
 		return fmt.Errorf("finish scan run: %w", err)
+	}
+	return nil
+}
+
+func (s *Scanner) updateRunProgress(ctx context.Context, stats Stats) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE scan_runs
+		SET files_seen=?,files_added=?,files_updated=?,files_skipped=?,errors_count=?,
+			files_discovered=?,current_relative_path=?,updated_at=?
+		WHERE id=? AND status='running'
+	`, stats.FilesSeen, stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped,
+		stats.Errors, stats.FilesDiscovered, nullableScanValue(stats.CurrentPath), now, stats.RunID)
+	if err != nil {
+		return fmt.Errorf("update scan run progress: %w", err)
 	}
 	return nil
 }

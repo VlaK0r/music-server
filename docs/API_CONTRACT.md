@@ -1,7 +1,7 @@
 # API Contract
 
 **Document version:** 0.3  
-**Status:** OpenAPI 3.1 draft in `api/openapi.yaml`. The contract is being validated against the current SQLite model and will become authoritative after review and CI validation. No application handlers are implied to exist merely because an operation is specified here.
+**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`. The specification is linted in CI. Native/browser authentication is implemented; the initial owner-only library/scan Admin endpoints are implemented in PR #6 pending CI/merge. Catalogue, playlist, artwork, and streaming operations remain specified but are not yet implemented.
 
 ## 1. Contract ownership and compatibility
 
@@ -21,13 +21,13 @@ Operational endpoints stay outside the versioned API:
 - `GET /healthz` — process health.
 - `GET /readyz` — database readiness.
 
-The current `GET /v1/server` endpoint remains a temporary compatibility alias. The canonical identity endpoint is `GET /api/v1/server`; the implementation phase must add it without breaking existing health checks or deployed clients.
+The current `GET /v1/server` endpoint remains a temporary compatibility alias. The canonical identity endpoint `GET /api/v1/server` is implemented and preserves the legacy response.
 
 ## 2. Authentication, sessions, and initial setup
 
 The first owner is provisioned out-of-band with the existing CLI `library init` command. There is no public registration or anonymous setup endpoint.
 
-The draft contract defines:
+The contract defines the following implemented authentication/session operations:
 
 - `POST /api/v1/auth/login` — authenticate and create a device/browser session.
 - `POST /api/v1/auth/logout` — revoke the current session.
@@ -51,7 +51,7 @@ The API distinguishes three related concepts:
 
 A Release Track may have zero or more local Audio Files. Clients must choose a concrete file ID before playback. They must never infer a filesystem path from display metadata.
 
-The draft catalogue endpoints cover artists, album groups, releases, release-specific tracks, physical files, file tags, genres, search, and bounded random selection. Artist credits preserve ordered parts and join phrases. Multi-valued tag records preserve their order and original source tag names.
+The planned catalogue endpoints cover artists, album groups, releases, release-specific tracks, physical files, file tags, genres, search, and bounded random selection. Artist credits preserve ordered parts and join phrases. Multi-valued tag records preserve their order and original source tag names.
 
 ## 4. Audio and artwork
 
@@ -83,7 +83,7 @@ Playlist item identity is separate from file identity. Duplicate occurrences of 
 
 The Admin API is a separate application surface and requires an explicit owner authorization check on every operation.
 
-The draft includes:
+The contract includes the following owner-only endpoints (the first library/scan operations are implemented in PR #6):
 
 - Server overview.
 - Library and root inspection, validated root addition, root enable/disable, and explicit-confirmation root removal.

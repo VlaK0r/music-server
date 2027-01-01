@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, and multi-platform container publishing are implemented. The versioned application API and client applications are the next major work.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, and the first owner-only Admin APIs are implemented or under final CI review. Catalogue/media APIs and the Admin web application remain next.
 
 The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 
@@ -62,19 +62,21 @@ The product consists of one self-hosted server and four client experiences: Andr
 
 ### Authentication and authorization
 
-- [ ] Implement first-owner setup and login/logout endpoints.
-- [ ] Implement revocable client/device sessions and session expiry.
-- [ ] Enforce authorization on every protected endpoint.
-- [ ] Implement a secure browser session flow, CSRF protections where applicable, and strict CORS policy.
-- [ ] Keep public self-registration disabled.
+- [x] Provision the first owner securely through the CLI; public self-registration remains disabled.
+- [x] Implement native/browser login/logout, current session, password change, revocable client/device sessions, and session expiry.
+- [x] Enforce server-side authorization on authentication/device and owner-only Admin endpoints.
+- [x] Implement secure browser cookies and CSRF validation for state-changing requests.
+- [ ] Define and implement strict allowed-origin CORS policy before supporting separately hosted Web/Admin frontends.
+- [x] Keep public self-registration disabled.
 
 ### Library and administration services
 
-- [ ] Expose libraries and library roots through the API.
-- [ ] Start, inspect, and cancel scans through authenticated endpoints.
-- [ ] Expose scan history, counters, duration, status, and per-file errors.
-- [ ] Publish live scan progress using SSE, with polling fallback.
-- [ ] Expose safe server/database status needed by the Admin application.
+- [x] Expose libraries and library roots through owner-only Admin endpoints.
+- [x] Start, inspect, and cancel scans through authenticated endpoints.
+- [x] Expose scan history, counters, duration, status, and per-file errors.
+- [x] Publish live scan progress using SSE, with polling fallback.
+- [x] Expose safe server/database status needed by the Admin application.
+- [x] Prevent overlapping scans per root and recover interrupted API-managed scans after a server restart.
 - [ ] Implement safe backup/restore operations and document recovery before exposing destructive restore actions.
 
 ### Catalogue and media
@@ -87,6 +89,8 @@ The product consists of one self-hosted server and four client experiences: Andr
 - [ ] Add integration tests for authorization, pagination, filtering, streaming ranges, artwork, playlists, and migrations.
 
 ## Phase 5 — Admin panel MVP
+
+**Server-side Admin API:** implemented in PR #6; the remaining work in this phase is the browser application.
 
 Proposed application: `admin` in the same `VlaK0r/music-web` workspace. It is a distinct owner-only application, not a hidden section of the music player.
 
