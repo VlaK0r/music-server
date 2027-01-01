@@ -427,6 +427,12 @@ func (s *Scanner) writeScanResults(
 				break
 			}
 		}
+		if err := s.updateRunProgress(ctx, out.stats); err != nil {
+			out.err = fmt.Errorf("persist scan progress: %w", err)
+			cancel()
+			batch = batch[:0]
+			return
+		}
 		if options.OnProgress != nil {
 			options.OnProgress(out.stats)
 		}
@@ -633,16 +639,34 @@ func (s *Scanner) recordError(ctx context.Context, runID, relativePath, code, me
 }
 
 func (s *Scanner) finishRun(ctx context.Context, stats Stats, lastError string) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE scan_runs
-		SET status=?,finished_at=?,files_seen=?,files_added=?,files_updated=?,
-			files_skipped=?,files_missing=?,errors_count=?,last_error=?
+		SET status=?,finished_at=?,updated_at=?,files_seen=?,files_added=?,files_updated=?,
+			files_skipped=?,files_missing=?,errors_count=?,files_discovered=?,
+			current_relative_path=?,last_error=?
 		WHERE id=?
-	`, stats.Status, time.Now().UTC().Format(time.RFC3339Nano),
+	`, stats.Status, now, now,
 		stats.FilesSeen, stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped,
-		stats.FilesMissing, stats.Errors, nullableScanValue(lastError), stats.RunID)
+		stats.FilesMissing, stats.Errors, stats.FilesDiscovered,
+		nullableScanValue(stats.CurrentPath), nullableScanValue(lastError), stats.RunID)
 	if err != nil {
 		return fmt.Errorf("finish scan run: %w", err)
+	}
+	return nil
+}
+
+func (s *Scanner) updateRunProgress(ctx context.Context, stats Stats) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE scan_runs
+		SET files_seen=?,files_added=?,files_updated=?,files_skipped=?,errors_count=?,
+			files_discovered=?,current_relative_path=?,updated_at=?
+		WHERE id=? AND status='running'
+	`, stats.FilesSeen, stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped,
+		stats.Errors, stats.FilesDiscovered, nullableScanValue(stats.CurrentPath), now, stats.RunID)
+	if err != nil {
+		return fmt.Errorf("update scan run progress: %w", err)
 	}
 	return nil
 }
