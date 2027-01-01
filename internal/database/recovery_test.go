@@ -21,10 +21,6 @@ func TestRecoverInterruptedScans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootID, err := NewID()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.ExecContext(ctx,
 		`INSERT INTO users(id,username,password_hash,role) VALUES(?,?,?,'owner')`,
 		ownerID, "owner", "test-hash"); err != nil {
@@ -35,14 +31,22 @@ func TestRecoverInterruptedScans(t *testing.T) {
 		libraryID, ownerID, "Music"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx,
-		`INSERT INTO library_roots(id,library_id,configured_path,display_name) VALUES(?,?,?,?)`,
-		rootID, libraryID, t.TempDir(), "Main"); err != nil {
-		t.Fatal(err)
-	}
 
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	apiID, staleCLIID, activeCLIID := "api-interrupted", "cli-stale", "cli-active"
+	rootIDs := make(map[string]string)
+	for _, scanID := range []string{apiID, staleCLIID, activeCLIID} {
+		rootID, err := NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rootIDs[scanID] = rootID
+		if _, err := db.ExecContext(ctx,
+			`INSERT INTO library_roots(id,library_id,configured_path,display_name) VALUES(?,?,?,?)`,
+			rootID, libraryID, t.TempDir(), scanID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stale := now.Add(-2 * time.Hour).Format(time.RFC3339Nano)
 	recent := now.Add(-2 * time.Minute).Format(time.RFC3339Nano)
 	for _, item := range []struct {
@@ -54,8 +58,8 @@ func TestRecoverInterruptedScans(t *testing.T) {
 	} {
 		if _, err := db.ExecContext(ctx, `
 			INSERT INTO scan_runs(id,library_root_id,status,started_at,updated_at,requested_via)
-			VALUES(?,?,?, ?,?,?)
-		`, item.id, rootID, item.status, item.startedAt, item.updatedAt, item.requestedVia); err != nil {
+			VALUES(?,?,?,?,?,?)
+		`, item.id, rootIDs[item.id], item.status, item.startedAt, item.updatedAt, item.requestedVia); err != nil {
 			t.Fatal(err)
 		}
 	}
