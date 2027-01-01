@@ -197,7 +197,7 @@ func TestChangePasswordRevokesOtherSessionsAndPreservesCurrent(t *testing.T) {
 
 	body, err := json.Marshal(changePasswordRequest{
 		CurrentPassword: authTestPassword,
-		NewPassword: "a different and sufficiently long passphrase",
+		NewPassword:     "a different and sufficiently long passphrase",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestChangePasswordRevokesOtherSessionsAndPreservesCurrent(t *testing.T) {
 
 	for _, test := range []struct {
 		token string
-		want int
+		want  int
 	}{
 		{token: first.AccessToken, want: http.StatusOK},
 		{token: second.AccessToken, want: http.StatusUnauthorized},

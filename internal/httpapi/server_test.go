@@ -113,7 +113,6 @@ func TestReadinessFailsWhenDatabaseIsClosed(t *testing.T) {
 	}
 }
 
-
 func TestVersionedServerIdentityIncludesCapabilities(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -20,80 +20,80 @@ import (
 
 const (
 	sessionCookieName = "music_session"
-	nativeSessionTTL = 30 * 24 * time.Hour
+	nativeSessionTTL  = 30 * 24 * time.Hour
 	browserSessionTTL = 7 * 24 * time.Hour
 	maxLoginBodyBytes = 8 << 10
 )
 
 type apiErrorResponse struct {
-	Type string `json:"type"`
-	Title string `json:"title"`
-	Status int `json:"status"`
-	Code string `json:"code"`
-	Message string `json:"message"`
+	Type      string `json:"type"`
+	Title     string `json:"title"`
+	Status    int    `json:"status"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
 	RequestID string `json:"request_id"`
 }
 
 type loginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
 	ClientType string `json:"client_type"`
-	Platform string `json:"platform"`
+	Platform   string `json:"platform"`
 	DeviceName string `json:"device_name"`
-	DeviceID string `json:"device_id,omitempty"`
+	DeviceID   string `json:"device_id,omitempty"`
 }
 
 type apiUser struct {
-	ID string `json:"id"`
+	ID       string `json:"id"`
 	Username string `json:"username"`
-	Role string `json:"role"`
+	Role     string `json:"role"`
 }
 
 type apiSession struct {
-	ID string `json:"id"`
-	DeviceID *string `json:"device_id"`
-	ExpiresAt string `json:"expires_at"`
-	Current bool `json:"current"`
+	ID        string  `json:"id"`
+	DeviceID  *string `json:"device_id"`
+	ExpiresAt string  `json:"expires_at"`
+	Current   bool    `json:"current"`
 }
 
 type loginResponse struct {
-	User apiUser `json:"user"`
-	Session apiSession `json:"session"`
-	AccessToken string `json:"access_token,omitempty"`
-	TokenType string `json:"token_type,omitempty"`
-	CSRFToken string `json:"csrf_token,omitempty"`
+	User        apiUser    `json:"user"`
+	Session     apiSession `json:"session"`
+	AccessToken string     `json:"access_token,omitempty"`
+	TokenType   string     `json:"token_type,omitempty"`
+	CSRFToken   string     `json:"csrf_token,omitempty"`
 }
 
 type currentSessionResponse struct {
-	User apiUser `json:"user"`
-	Session apiSession `json:"session"`
-	CSRFToken string `json:"csrf_token,omitempty"`
+	User      apiUser    `json:"user"`
+	Session   apiSession `json:"session"`
+	CSRFToken string     `json:"csrf_token,omitempty"`
 }
 
 type changePasswordRequest struct {
 	CurrentPassword string `json:"current_password"`
-	NewPassword string `json:"new_password"`
+	NewPassword     string `json:"new_password"`
 }
 
 type authenticatedSession struct {
 	SessionID string
-	UserID string
-	Username string
-	Role string
-	DeviceID sql.NullString
+	UserID    string
+	Username  string
+	Role      string
+	DeviceID  sql.NullString
 	ExpiresAt time.Time
-	Token string
-	Browser bool
+	Token     string
+	Browser   bool
 }
 
 type loginRateLimiter struct {
-	mu sync.Mutex
+	mu       sync.Mutex
 	attempts map[string]loginRateWindow
 }
 
 type loginRateWindow struct {
 	started time.Time
-	count int
+	count   int
 }
 
 func newLoginRateLimiter() *loginRateLimiter {
@@ -200,7 +200,7 @@ func (h *handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := loginResponse{
-		User: user,
+		User:    user,
 		Session: apiSession{ID: sessionID, DeviceID: stringPointer(deviceID), ExpiresAt: expiresAt.Format(time.RFC3339Nano), Current: true},
 	}
 	if input.ClientType == "browser" {
@@ -358,18 +358,18 @@ func (h *handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 type deviceSessionResponse struct {
-	ID string `json:"id"`
-	DeviceID string `json:"device_id"`
+	ID        string `json:"id"`
+	DeviceID  string `json:"device_id"`
 	ExpiresAt string `json:"expires_at"`
-	Current bool `json:"current"`
+	Current   bool   `json:"current"`
 }
 
 type deviceResponse struct {
-	ID string `json:"id"`
-	DeviceName string `json:"device_name"`
-	Platform string `json:"platform"`
-	LastSeenAt *string `json:"last_seen_at"`
-	Sessions []deviceSessionResponse `json:"sessions"`
+	ID         string                  `json:"id"`
+	DeviceName string                  `json:"device_name"`
+	Platform   string                  `json:"platform"`
+	LastSeenAt *string                 `json:"last_seen_at"`
+	Sessions   []deviceSessionResponse `json:"sessions"`
 }
 
 type deviceListResponse struct {
@@ -589,6 +589,8 @@ func writeAPIError(w http.ResponseWriter, status int, code, message string) {
 func stringPointer(value string) *string { return &value }
 
 func nullStringPointer(value sql.NullString) *string {
-	if !value.Valid { return nil }
+	if !value.Valid {
+		return nil
+	}
 	return stringPointer(value.String)
 }
