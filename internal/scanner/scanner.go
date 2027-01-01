@@ -22,6 +22,8 @@ type Scanner struct {
 }
 
 type Options struct {
+	// RunID is an optional pre-created queued scan run ID used by the HTTP scan manager.
+	RunID string
 	// Force rereads tags even when size and modification time did not change.
 	Force bool
 	// Workers is the maximum number of concurrent metadata readers. Zero selects a CPU-aware default.
@@ -121,18 +123,40 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 		return stats, err
 	}
 
-	runID, err := newID()
-	if err != nil {
-		return stats, err
+	runID := options.RunID
+	if runID == "" {
+		runID, err = newID()
+		if err != nil {
+			return stats, err
+		}
 	}
 	stats.RunID = runID
 	var discovered atomic.Int64
 	startedAt := time.Now().UTC()
-	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO scan_runs(id,library_root_id,status,started_at)
-		VALUES(?,?,'running',?)
-	`, runID, rootID, startedAt.Format(time.RFC3339Nano)); err != nil {
-		return stats, fmt.Errorf("create scan run: %w", err)
+	startedText := startedAt.Format(time.RFC3339Nano)
+	if options.RunID == "" {
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO scan_runs(id,library_root_id,status,started_at,updated_at)
+			VALUES(?,?,'running',?,?)
+		`, runID, rootID, startedText, startedText); err != nil {
+			return stats, fmt.Errorf("create scan run: %w", err)
+		}
+	} else {
+		result, err := s.db.ExecContext(ctx, `
+			UPDATE scan_runs
+			SET status='running',started_at=?,updated_at=?
+			WHERE id=? AND library_root_id=? AND status='queued'
+		`, startedText, startedText, runID, rootID)
+		if err != nil {
+			return stats, fmt.Errorf("activate queued scan run: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return stats, fmt.Errorf("check queued scan activation: %w", err)
+		}
+		if affected != 1 {
+			return stats, fmt.Errorf("queued scan run %q is no longer available", runID)
+		}
 	}
 
 	fail := func(cause error) (Stats, error) {
