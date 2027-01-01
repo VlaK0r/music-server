@@ -79,7 +79,7 @@ Keep the printed **Library ID** and **Library root ID**. Scan the music library 
 docker compose run --rm music-server library scan --root-id <LIBRARY_ROOT_ID>
 ```
 
-The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite writes. While a scan is running, the CLI prints a progress snapshot to stderr every three seconds. Ordinary scans do not calculate full-file SHA-256 hashes.
+The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite writes. While a scan is running, the CLI prints a progress snapshot to stderr every three seconds with committed and discovered file counts, added/updated/skipped totals, errors, throughput, and the last committed path. The total is not pre-counted, so the discovered count grows during filesystem traversal. Override the worker count with `--workers N`; ordinary scans do not calculate full-file SHA-256 hashes.
 
 For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
 
@@ -122,6 +122,26 @@ docker compose run --rm music-server db check
 ```
 
 The default database is `./data/music.db` outside Docker; in Compose it is persisted at `/data/music.db`. See [database operations](docs/DATABASE.md).
+
+## First library setup without Docker
+
+For local Go development, the first-run command creates one owner account, a library, and its initial filesystem root. The root must already exist and must not be a symbolic link. Set a strong password through the environment; the CLI intentionally does not accept passwords as command-line arguments.
+
+```sh
+go run ./cmd/music-server db migrate
+
+read -rsp "Initial owner password: " MUSIC_ADMIN_PASSWORD
+echo
+export MUSIC_ADMIN_PASSWORD
+go run ./cmd/music-server library init \
+  --username owner \
+  --name Music \
+  --root /music
+
+unset MUSIC_ADMIN_PASSWORD
+```
+
+Embedded artwork is stored separately under `./data/artwork` by default. Override it with `MUSIC_ARTWORK_PATH` or `--artwork-dir`.
 
 ## Initial technology direction
 
