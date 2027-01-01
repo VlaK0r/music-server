@@ -31,7 +31,10 @@ func TestCatalogueReadAPI(t *testing.T) {
 		tagID     = "00000000-0000-4000-8000-000000000130"
 	)
 	rootPath := t.TempDir()
-	statements := []struct { query string; args []any }{
+	statements := []struct {
+		query string
+		args  []any
+	}{
 		{`INSERT INTO libraries(id,owner_user_id,name) VALUES(?,?,?)`, []any{libraryID, ownerID, "Music"}},
 		{`INSERT INTO library_roots(id,library_id,configured_path,display_name) VALUES(?,?,?,?)`, []any{rootID, libraryID, rootPath, "Music"}},
 		{`INSERT INTO artists(id,name,sort_name) VALUES(?,?,?)`, []any{artistID, "Test Artist", "Artist, Test"}},
@@ -53,7 +56,10 @@ func TestCatalogueReadAPI(t *testing.T) {
 		}
 	}
 
-	requests := []struct { name, path string; want int }{
+	requests := []struct {
+		name, path string
+		want       int
+	}{
 		{"libraries", "/api/v1/libraries", http.StatusOK},
 		{"artists", "/api/v1/artists?limit=1", http.StatusOK},
 		{"artist detail", "/api/v1/artists/" + artistID, http.StatusOK},
@@ -125,9 +131,13 @@ func TestCatalogueReadAPI(t *testing.T) {
 			}
 			var page struct {
 				Items []json.RawMessage `json:"items"`
-				Page struct { Total int64 `json:"total"` } `json:"page"`
+				Page  struct {
+					Total int64 `json:"total"`
+				} `json:"page"`
 			}
-			if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+				t.Fatal(err)
+			}
 			if len(page.Items) != 0 || page.Page.Total != 0 {
 				t.Fatalf("unshared library leaked catalogue entries: %+v", page)
 			}
@@ -147,9 +157,13 @@ func TestCatalogueReadAPI(t *testing.T) {
 		}
 		var sharedPage struct {
 			Items []json.RawMessage `json:"items"`
-			Page struct { Total int64 `json:"total"` } `json:"page"`
+			Page  struct {
+				Total int64 `json:"total"`
+			} `json:"page"`
 		}
-		if err := json.Unmarshal(visible.Body.Bytes(), &sharedPage); err != nil { t.Fatal(err) }
+		if err := json.Unmarshal(visible.Body.Bytes(), &sharedPage); err != nil {
+			t.Fatal(err)
+		}
 		if len(sharedPage.Items) != 1 || sharedPage.Page.Total != 1 {
 			t.Fatalf("shared library was not visible: %+v", sharedPage)
 		}
@@ -162,7 +176,9 @@ func TestCatalogueReadAPI(t *testing.T) {
 	t.Run("album group artist credit preserves parts", func(t *testing.T) {
 		response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/album-groups/"+groupID, login.AccessToken, nil)
 		var body map[string]any
-		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil { t.Fatal(err) }
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
 		credit := body["artist_credit"].(map[string]any)
 		if credit["display_name"] != "Test Artist" || len(credit["parts"].([]any)) != 1 {
 			t.Fatalf("unexpected artist credit: %+v", credit)
@@ -170,19 +186,30 @@ func TestCatalogueReadAPI(t *testing.T) {
 	})
 	t.Run("catalogue requires authentication", func(t *testing.T) {
 		response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/artists", "", nil)
-		if response.Code != http.StatusUnauthorized { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
 	})
 	t.Run("invalid pagination is rejected", func(t *testing.T) {
 		response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/artists?limit=201", login.AccessToken, nil)
-		if response.Code != http.StatusBadRequest { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
 	})
 	t.Run("pagination reports total", func(t *testing.T) {
 		response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/tracks?limit=1&offset=0", login.AccessToken, nil)
 		var body struct {
 			Items []any `json:"items"`
-			Page struct { Total int64 `json:"total"`; HasMore bool `json:"has_more"` } `json:"page"`
+			Page  struct {
+				Total   int64 `json:"total"`
+				HasMore bool  `json:"has_more"`
+			} `json:"page"`
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil { t.Fatal(err) }
-		if len(body.Items) != 1 || body.Page.Total != 1 || body.Page.HasMore { t.Fatalf("unexpected page: %+v", body) }
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Items) != 1 || body.Page.Total != 1 || body.Page.HasMore {
+			t.Fatalf("unexpected page: %+v", body)
+		}
 	})
 }
