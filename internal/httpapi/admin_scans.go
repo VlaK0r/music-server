@@ -338,9 +338,7 @@ func (h *Handler) handleAdminScanEvents(w http.ResponseWriter, r *http.Request) 
 			}
 			flusher.Flush()
 		case <-keepAlive.C:
-			if _, err := fmt.Fprint(w, ": keepalive
-
-"); err != nil {
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				return
 			}
 			flusher.Flush()
