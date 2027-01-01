@@ -21,14 +21,23 @@ servers:
     description: Version 1 API on the configured Music Server origin.
 tags:
   - name: Server
+    description: Server identity and API capability discovery.
   - name: Authentication
+    description: Login, logout, current session, and password management.
   - name: Devices
+    description: Client device and session management for the current user.
   - name: Catalogue
+    description: Read-only access to artists, album groups, releases, tracks, files, tags, and genres.
   - name: Search
+    description: Catalogue search, filters, and bounded random selection.
   - name: Media
+    description: Original audio streaming and artwork retrieval.
   - name: Playlists
+    description: User-owned playlists and ordered playlist items.
   - name: Admin
+    description: Owner-only server and operational administration.
   - name: Library Operations
+    description: Library root management, scans, progress, and scan errors.
 security:
   - bearerAuth: []
   - webSession: []
@@ -2359,6 +2368,17 @@ components:
           type: integer
           minimum: 0
 
+    PlaylistPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Playlist'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+
     PlaylistCreate:
       type: object
       additionalProperties: false
@@ -2518,6 +2538,11 @@ components:
           minimum: 0
         last_error:
           type: [string, 'null']
+        live_progress:
+          oneOf:
+            - $ref: '#/components/schemas/ScanProgress'
+            - type: 'null'
+          description: Included only while this scan is active; also available via SSE and polling.
 
     ScanRunPage:
       type: object
