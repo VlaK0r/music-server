@@ -35,7 +35,7 @@ The draft contract defines:
 - `PUT /api/v1/auth/password` — change the current user's password.
 - `GET /api/v1/devices` and `DELETE /api/v1/devices/{deviceId}/sessions/{sessionId}` — manage the current user's sessions.
 
-Native clients use opaque random bearer session tokens; only a token hash is stored server-side. Browser clients use an HttpOnly, Secure, SameSite=Lax session cookie and a CSRF header for state-changing requests. Secrets and credentials must never be logged or placed in URLs.
+Native clients use opaque random bearer session tokens; only a token hash is stored server-side. A client may supply its previously server-issued device ID on subsequent logins to associate sessions with the same installation. Browser clients use an HttpOnly, Secure, SameSite=Lax session cookie and a session-bound CSRF token derived as HMAC-SHA256 from the session credential with a fixed context string; the token is returned by login/session and must be sent in the X-CSRF-Token header for state-changing requests. Secrets and credentials must never be logged or placed in URLs.
 
 Public self-registration is disabled. The initial Admin application is owner-only. Authorization is enforced by the server for every protected endpoint, not by hiding controls in a client.
 
