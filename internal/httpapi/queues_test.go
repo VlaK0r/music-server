@@ -106,6 +106,18 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	stateUpdated := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, stateBody)
 	if stateUpdated.Code != http.StatusOK { t.Fatalf("update playback state status=%d body=%s", stateUpdated.Code, stateUpdated.Body.String()) }
 
+	// Switching to a new queue must preserve this device's cursor for the named queue.
+	otherQueueBody, _ := json.Marshal(map[string]any{"items":[]map[string]string{{"file_id":fileC}}})
+	otherQueue := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, otherQueueBody)
+	if otherQueue.Code != http.StatusCreated { t.Fatalf("create second queue status=%d body=%s", otherQueue.Code, otherQueue.Body.String()) }
+	backToSavedBody, _ := json.Marshal(map[string]string{"queue_id":queue.ID})
+	backToSaved := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/activate", fixture.token, backToSavedBody)
+	if backToSaved.Code != http.StatusOK { t.Fatalf("reactivate saved queue status=%d body=%s", backToSaved.Code, backToSaved.Body.String()) }
+	if err := json.Unmarshal(backToSaved.Body.Bytes(), &current); err != nil { t.Fatal(err) }
+	if current.PlaybackState.PositionMS != 12345 || current.PlaybackState.RepeatMode != "all" || !current.PlaybackState.ShuffleEnabled {
+		t.Fatalf("switching queues lost this device's saved playback state: %+v", current.PlaybackState)
+	}
+
 	// A second login is a different device. It can discover and activate the same named queue.
 	_, secondLogin := performLogin(t, fixture.handler, "native", "android", "")
 	secondQueues := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queues", secondLogin.AccessToken, nil)

@@ -105,7 +105,7 @@ Some behavior is intentionally platform-specific:
 - Web: browser autoplay restrictions, browser audio format support, responsive interaction, and browser session security.
 - Admin: configuration and operational actions; no music playback is required.
 
-Queue contents are shared mutable server data. Each device keeps its own current queue reference and playback position/state. Opening a queue on another device does not merge or overwrite that device's playback cursor.
+Queue contents are shared mutable server data. Each device keeps its own current queue reference and its own playback position/state for every queue it has opened. Switching away and back restores the device's previous cursor; opening a queue on another device does not overwrite that cursor.
 
 ## 5. Security and account boundaries
 

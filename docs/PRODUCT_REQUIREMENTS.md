@@ -14,7 +14,7 @@ The product has one server and four client experiences:
 - Responsive Web music client.
 - Separate owner-facing Admin application.
 
-All clients use the same versioned server API. The server is the source of truth for catalogue data, library configuration, identities, authorization, and shared mutable queue contents. Playback position and transport state are stored separately per device. No cloud account or vendor-hosted service is required.
+All clients use the same versioned server API. The server is the source of truth for catalogue data, library configuration, identities, authorization, and shared mutable queue contents. Playback position and transport state are stored separately per device and per queue, so switching queues does not lose progress. No cloud account or vendor-hosted service is required.
 
 The first release targets one owner and one or more libraries. The design must not prevent adding additional users later.
 

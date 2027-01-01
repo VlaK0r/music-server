@@ -72,7 +72,7 @@ These endpoints are implemented and covered by integration tests for byte ranges
 
 ## 5. Shared playback queues
 
-Queue contents are user-owned server resources and are accessible from every authenticated device. The playback cursor and transport state are kept separately for each registered device.
+Queue contents are user-owned server resources and are accessible from every authenticated device. The playback cursor and transport state are kept separately for each registered device and each queue it has opened, so switching away and back restores that device's saved position.
 
 - `GET /api/v1/queue` returns the active queue and playback state for the current device. It creates an empty automatic queue on first use.
 - `GET /api/v1/queues` lists all automatic and manually named queues for the current user.

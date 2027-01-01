@@ -465,12 +465,15 @@ Each row is one occurrence in a queue.
 
 Unique: (`queue_id`, `position`). Do not make (`queue_id`, `audio_file_id`) unique: the same audio file may intentionally appear more than once. Removing or consuming an occurrence acts on its occurrence ID, not on all copies of the file.
 
+#### `device_active_queues`
+
+One row per registered client device, pointing to the queue currently opened on that device. Switching this pointer does not alter playback state saved for other queues.
+
 #### `device_playback_state`
 
-One row per registered client device.
+One row per registered client device and queue. A device therefore resumes a queue from its previously saved cursor when it opens that queue again.
 
-- `client_device_id` — PK and FK to client_devices
-- `queue_id` — FK to the queue currently opened on that device
+- (`client_device_id`, `queue_id`) — composite PK; device and queue FKs
 - `current_item_id` — current queue occurrence; intentionally not a hard FK because another device may remove that occurrence while audio is already playing locally
 - `position_ms`
 - `playback_status` — playing, paused, or stopped
@@ -479,7 +482,7 @@ One row per registered client device.
 - `revision` — independent playback-state revision
 - `updated_at`
 
-Playback position and transport state are not shared between devices. Opening the same queue on a second device changes only the second device's active queue reference and cursor. Queue contents remain shared.
+Playback position and transport state are not shared between devices. Each device retains its own cursor for each queue it has opened. Opening the same queue on a second device changes only that device's active queue reference and its own queue-specific cursor. Queue contents remain shared.
 
 The initial schema migration also created dormant `playlists` and `playlist_items` tables. They are retained solely for migration compatibility; no API route, client feature, or active data model uses them. Do not build on these legacy tables.
 
@@ -578,7 +581,8 @@ At minimum, plan indexes for:
 - `playback_queues(owner_user_id, updated_at)`
 - `playback_queue_items(queue_id, position)` unique
 - `playback_queue_items(audio_file_id)`
-- `device_playback_state(queue_id)`
+- `device_active_queues(queue_id)`
+- `device_playback_state(client_device_id, queue_id)`
 - artist-credit part ordering
 - scan-run lookup by root and start time
 
