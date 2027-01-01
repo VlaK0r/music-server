@@ -1710,7 +1710,7 @@ components:
 
     Session:
       type: object
-      required: [id, expires_at, created_at]
+      required: [id, expires_at]
       properties:
         id:
           type: string
@@ -1719,9 +1719,6 @@ components:
           type: [string, 'null']
           format: uuid
         expires_at:
-          type: string
-          format: date-time
-        created_at:
           type: string
           format: date-time
         current:
@@ -2031,6 +2028,10 @@ components:
           type: [string, 'null']
         title:
           type: [string, 'null']
+        disc_ids:
+          type: array
+          items:
+            type: string
         tracks:
           type: array
           items:
@@ -2146,6 +2147,9 @@ components:
         position:
           type: integer
           minimum: 1
+        musicbrainz_release_track_mbid:
+          type: [string, 'null']
+          format: uuid
         track_number_text:
           type: string
         title:
@@ -2342,7 +2346,7 @@ components:
 
     Playlist:
       type: object
-      required: [id, name, created_at, updated_at, item_count]
+      required: [id, name, item_count]
       properties:
         id:
           type: string
@@ -2351,12 +2355,6 @@ components:
           type: string
         description:
           type: [string, 'null']
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
         item_count:
           type: integer
           minimum: 0
