@@ -414,10 +414,7 @@ func writeSSEEvent(w http.ResponseWriter, name string, payload any) bool {
 	if err != nil {
 		return false
 	}
-	if _, err := fmt.Fprintf(w, "event: %s
-data: %s
-
-", name, encoded); err != nil {
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, encoded); err != nil {
 		return false
 	}
 	return true
