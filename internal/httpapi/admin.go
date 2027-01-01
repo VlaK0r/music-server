@@ -255,7 +255,7 @@ func (h *Handler) handleAdminLibraryRoots(w http.ResponseWriter, r *http.Request
 		}
 		writeJSON(w, http.StatusCreated, libraryRootResponse{ID: id, DisplayName: input.DisplayName, IsEnabled: true})
 	default:
-		methodNotAllowed(w, http.MethodGet+" or "+http.MethodPost)
+		methodNotAllowedMethods(w, http.MethodGet, http.MethodPost)
 	}
 }
 
@@ -335,7 +335,7 @@ func (h *Handler) handleAdminLibraryRoot(w http.ResponseWriter, r *http.Request)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		methodNotAllowed(w, http.MethodGet+" or "+http.MethodPatch+" or "+http.MethodDelete)
+		methodNotAllowedMethods(w, http.MethodGet, http.MethodPatch, http.MethodDelete)
 	}
 }
 
@@ -479,4 +479,9 @@ func boolToInt(value bool) int {
 		return 1
 	}
 	return 0
+}
+
+func methodNotAllowedMethods(w http.ResponseWriter, methods ...string) {
+	w.Header().Set("Allow", strings.Join(methods, ", "))
+	writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This HTTP method is not allowed.")
 }
