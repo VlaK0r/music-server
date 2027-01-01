@@ -118,7 +118,7 @@ func (l *loginRateLimiter) reset(key string) {
 	l.mu.Unlock()
 }
 
-func (h *handler) handleLogin(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
 		return
@@ -214,7 +214,7 @@ func (h *handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-func (h *handler) upsertClientDevice(ctx context.Context, userID string, input loginRequest, now time.Time) (string, error) {
+func (h *Handler) upsertClientDevice(ctx context.Context, userID string, input loginRequest, now time.Time) (string, error) {
 	if input.DeviceID != "" {
 		var existingID string
 		err := h.db.QueryRowContext(ctx,
@@ -246,7 +246,7 @@ func (h *handler) upsertClientDevice(ctx context.Context, userID string, input l
 	return id, nil
 }
 
-func (h *handler) handleLogout(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
 		return
@@ -271,7 +271,7 @@ func (h *handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handler) handleCurrentSession(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleCurrentSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
 		return
@@ -293,7 +293,7 @@ func (h *handler) handleCurrentSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-func (h *handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
 		methodNotAllowed(w, http.MethodPut)
 		return
@@ -376,7 +376,7 @@ type deviceListResponse struct {
 	Items []deviceResponse `json:"items"`
 }
 
-func (h *handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
 		return
@@ -438,7 +438,7 @@ func (h *handler) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, deviceListResponse{Items: devices})
 }
 
-func (h *handler) handleRevokeOwnDeviceSession(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleRevokeOwnDeviceSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		methodNotAllowed(w, http.MethodDelete)
 		return
@@ -466,7 +466,7 @@ func (h *handler) handleRevokeOwnDeviceSession(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handler) authenticateRequest(w http.ResponseWriter, r *http.Request) (authenticatedSession, bool) {
+func (h *Handler) authenticateRequest(w http.ResponseWriter, r *http.Request) (authenticatedSession, bool) {
 	token, browser, ok := requestSessionToken(r)
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
@@ -502,7 +502,7 @@ func (h *handler) authenticateRequest(w http.ResponseWriter, r *http.Request) (a
 	return session, true
 }
 
-func (h *handler) verifyCSRF(w http.ResponseWriter, r *http.Request, session authenticatedSession) bool {
+func (h *Handler) verifyCSRF(w http.ResponseWriter, r *http.Request, session authenticatedSession) bool {
 	if !session.Browser {
 		return true
 	}
