@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -250,15 +251,59 @@ func runLibraryScan(args []string) error {
 	defer db.Close()
 
 	fmt.Printf("Scanning library root %s...\n", *rootID)
+	scanStarted := time.Now()
+	var progressMu sync.Mutex
+	latestProgress := scanner.Stats{RootID: *rootID, Status: "running"}
+	progressStop := make(chan struct{})
+	progressStopped := make(chan struct{})
+	go func() {
+		defer close(progressStopped)
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				progressMu.Lock()
+				snapshot := latestProgress
+				progressMu.Unlock()
+				printScanProgress(snapshot, scanStarted)
+			case <-progressStop:
+				return
+			}
+		}
+	}()
+
 	stats, err := scanner.New(db).ScanRoot(ctx, *rootID, scanner.Options{
 		Force:      *force,
 		Workers:    *workers,
 		ArtworkDir: *artworkDir,
+		OnProgress: func(snapshot scanner.Stats) {
+			progressMu.Lock()
+			latestProgress = snapshot
+			progressMu.Unlock()
+		},
 	})
+	close(progressStop)
+	<-progressStopped
 	fmt.Printf("Run: %s | status: %s | seen: %d | added: %d | updated: %d | skipped: %d | missing: %d | errors: %d\n",
 		stats.RunID, stats.Status, stats.FilesSeen, stats.FilesAdded, stats.FilesUpdated,
 		stats.FilesSkipped, stats.FilesMissing, stats.Errors)
 	return err
+}
+
+func printScanProgress(stats scanner.Stats, startedAt time.Time) {
+	elapsed := time.Since(startedAt)
+	seconds := elapsed.Seconds()
+	rate := 0.0
+	if seconds > 0 {
+		rate = float64(stats.FilesSeen) / seconds
+	}
+	fmt.Fprintf(os.Stderr,
+		"[scan +%s] committed=%d discovered=%d added=%d updated=%d skipped=%d errors=%d rate=%.1f files/s last=%q\n",
+		elapsed.Round(time.Second), stats.FilesSeen, stats.FilesDiscovered,
+		stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped, stats.Errors,
+		rate, stats.CurrentPath,
+	)
 }
 
 func runServe(args []string) error {

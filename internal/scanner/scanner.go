@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/VlaK0r/music-server/internal/metadata"
@@ -27,18 +28,23 @@ type Options struct {
 	Workers int
 	// ArtworkDir stores content-addressed embedded artwork outside the music tree.
 	ArtworkDir string
+	// OnProgress receives committed progress snapshots from the scan writer.
+	// The callback runs on the writer goroutine and should return promptly.
+	OnProgress func(Stats)
 }
 
 type Stats struct {
 	RunID        string
 	RootID       string
 	Status       string
-	FilesSeen    int64
-	FilesAdded   int64
+	FilesSeen       int64
+	FilesDiscovered int64
+	FilesAdded      int64
 	FilesUpdated int64
 	FilesSkipped int64
 	FilesMissing int64
 	Errors       int64
+	CurrentPath  string
 }
 
 func New(db *sql.DB) *Scanner { return &Scanner{db: db} }
@@ -120,6 +126,7 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 		return stats, err
 	}
 	stats.RunID = runID
+	var discovered atomic.Int64
 	startedAt := time.Now().UTC()
 	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO scan_runs(id,library_root_id,status,started_at)
@@ -130,7 +137,11 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 
 	fail := func(cause error) (Stats, error) {
 		stats.Status = "failed"
+		stats.FilesDiscovered = discovered.Load()
 		_ = s.finishRun(context.Background(), stats, cause.Error())
+		if options.OnProgress != nil {
+			options.OnProgress(stats)
+		}
 		return stats, cause
 	}
 
@@ -184,7 +195,7 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 	writerDone := make(chan scanWriterResult, 1)
 	go func() {
 		writerDone <- s.writeScanResults(
-			pipelineCtx, cancelPipeline, results, rootID, runID, now, options,
+			pipelineCtx, cancelPipeline, results, rootID, runID, now, options, &discovered,
 		)
 	}()
 
@@ -232,6 +243,7 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 		if _, supported := supportedExtensions[extension]; !supported {
 			return nil
 		}
+		discovered.Add(1)
 
 		fileInfo, err := entry.Info()
 		if err != nil {
@@ -270,6 +282,7 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 	stats = writer.stats
 	stats.RootID = rootID
 	stats.RunID = runID
+	stats.FilesDiscovered = discovered.Load()
 	cancelPipeline()
 
 	if writer.err != nil && !errors.Is(writer.err, context.Canceled) &&
@@ -282,6 +295,9 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 	if ctx.Err() != nil {
 		stats.Status = "cancelled"
 		_ = s.finishRun(context.Background(), stats, ctx.Err().Error())
+		if options.OnProgress != nil {
+			options.OnProgress(stats)
+		}
 		return stats, ctx.Err()
 	}
 	if writer.err != nil {
@@ -319,6 +335,9 @@ func (s *Scanner) ScanRoot(ctx context.Context, rootID string, options Options) 
 	if err := s.finishRun(ctx, stats, ""); err != nil {
 		return stats, err
 	}
+	if options.OnProgress != nil {
+		options.OnProgress(stats)
+	}
 	return stats, nil
 }
 
@@ -355,6 +374,7 @@ func (s *Scanner) writeScanResults(
 	results <-chan scanResult,
 	rootID, runID, scannedAt string,
 	options Options,
+	discovered *atomic.Int64,
 ) scanWriterResult {
 	out := scanWriterResult{stats: Stats{RootID: rootID, RunID: runID, Status: "running"}}
 	batch := make([]scanResult, 0, scanWriteBatchSize)
@@ -376,6 +396,16 @@ func (s *Scanner) writeScanResults(
 		out.stats.FilesUpdated += delta.FilesUpdated
 		out.stats.FilesSkipped += delta.FilesSkipped
 		out.stats.Errors += delta.Errors
+		out.stats.FilesDiscovered = discovered.Load()
+		for i := len(batch) - 1; i >= 0; i-- {
+			if batch[i].job.relativePath != "" {
+				out.stats.CurrentPath = batch[i].job.relativePath
+				break
+			}
+		}
+		if options.OnProgress != nil {
+			options.OnProgress(out.stats)
+		}
 		batch = batch[:0]
 	}
 
