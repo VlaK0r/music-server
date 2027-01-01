@@ -59,9 +59,11 @@ erDiagram
     RECORDINGS ||--o{ RECORDING_WORKS : based_on
     WORKS ||--o{ RECORDING_WORKS : describes
 
-    USERS ||--o{ PLAYLISTS : owns
-    PLAYLISTS ||--o{ PLAYLIST_ITEMS : contains
-    AUDIO_FILES ||--o{ PLAYLIST_ITEMS : selected_as
+    USERS ||--o{ PLAYBACK_QUEUES : owns
+    PLAYBACK_QUEUES ||--o{ PLAYBACK_QUEUE_ITEMS : contains
+    AUDIO_FILES ||--o{ PLAYBACK_QUEUE_ITEMS : selected_as
+    CLIENT_DEVICES ||--o| DEVICE_PLAYBACK_STATE : stores
+    PLAYBACK_QUEUES ||--o{ DEVICE_PLAYBACK_STATE : active_on
 ```
 
 The diagram is conceptual. Optional foreign keys are shown with optional cardinality; implementation constraints are described below.
@@ -433,25 +435,53 @@ Artwork bytes should normally live in the filesystem cache, not as large blobs i
 
 Join tables linking artwork assets to local album groups and release editions, with source and display order. Artwork obtained from a file is attributable to that file; artwork from an external service is separately attributed and cached under its own provenance.
 
-### 5.9 Playlists and user settings
+### 5.9 Playback queues and user settings
 
-#### `playlists`
+#### `playback_queues`
 
-- `id`
+One row is one mutable queue shared by the owner across all registered devices.
+
+- `id` — stable queue ID
 - `owner_user_id` — FK to users
-- `name`
-- `description` — nullable
+- `queue_kind` — `automatic` or `saved`
+- `name` — nullable for automatic queues; manually entered for saved queues
+- `origin_device_id` — nullable FK to the device that first created an automatic queue
+- `revision` — monotonically increasing queue-content/name revision
 - `created_at`, `updated_at`
 
-#### `playlist_items`
+Creating a new automatic queue and activating it on a device does not delete or overwrite that device's previous queue. All queues remain in the owner's shared queue collection and can be opened on any device. Manually saving the current queue changes this same row to `saved` and assigns the name entered by the user. It is not a frozen copy: changes to its entries and consumed tracks continue to update the same queue.
 
-- `id`
-- `playlist_id` — FK to playlists
+Saved names are unique per owner, case-insensitively. Queue mutations use optimistic concurrency with the current `revision`; a stale client must reload before retrying instead of silently overwriting another device's changes.
+
+#### `playback_queue_items`
+
+Each row is one occurrence in a queue.
+
+- `id` — stable occurrence ID; two occurrences of the same file have different IDs
+- `queue_id` — FK to playback_queues
 - `audio_file_id` — FK to audio_files
-- `position`
+- `position` — ordered zero-based position
 - `added_at`
 
-Unique: (`playlist_id`, `position`). Do not make (`playlist_id`, `audio_file_id`) unique: the same track may intentionally appear more than once in a playlist.
+Unique: (`queue_id`, `position`). Do not make (`queue_id`, `audio_file_id`) unique: the same audio file may intentionally appear more than once. Removing or consuming an occurrence acts on its occurrence ID, not on all copies of the file.
+
+#### `device_playback_state`
+
+One row per registered client device.
+
+- `client_device_id` — PK and FK to client_devices
+- `queue_id` — FK to the queue currently opened on that device
+- `current_item_id` — current queue occurrence; intentionally not a hard FK because another device may remove that occurrence while audio is already playing locally
+- `position_ms`
+- `playback_status` — playing, paused, or stopped
+- `shuffle_enabled`
+- `repeat_mode` — off, one, or all
+- `revision` — independent playback-state revision
+- `updated_at`
+
+Playback position and transport state are not shared between devices. Opening the same queue on a second device changes only the second device's active queue reference and cursor. Queue contents remain shared.
+
+The initial schema migration also created dormant `playlists` and `playlist_items` tables. They are retained solely for migration compatibility; no API route, client feature, or active data model uses them. Do not build on these legacy tables.
 
 #### `user_settings`
 
@@ -544,8 +574,11 @@ At minimum, plan indexes for:
 - `file_tags(canonical_name, value_text)` for selected common searchable tags
 - `release_media(release_id, position)` unique
 - `release_tracks(medium_id, position)` unique
-- `playlist_items(playlist_id, position)` unique
-- `playlist_items(audio_file_id)`
+- `playback_queues(owner_user_id, name)` unique for saved queues
+- `playback_queues(owner_user_id, updated_at)`
+- `playback_queue_items(queue_id, position)` unique
+- `playback_queue_items(audio_file_id)`
+- `device_playback_state(queue_id)`
 - artist-credit part ordering
 - scan-run lookup by root and start time
 
@@ -570,7 +603,7 @@ The MVP implements:
 - local album groups, releases, media, release tracks
 - file tags and normalized genres
 - artwork cache metadata
-- playlists and user settings
+- playback queues, device playback state, and user settings
 - MusicBrainz IDs read from files and retained in normalized entity fields
 - safe authenticated streaming from indexed audio files
 

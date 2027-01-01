@@ -1,7 +1,7 @@
 # API Contract
 
 **Document version:** 0.3  
-**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. Playlists remain specified but are not yet implemented.
+**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. The shared mutable playback-queue contract is defined below; implementation is in this feature branch and is awaiting CI verification.
 
 ## 1. Contract ownership and compatibility
 
@@ -70,14 +70,23 @@ Streaming supports HTTP byte ranges:
 
 These endpoints are implemented and covered by integration tests for byte ranges, HEAD, access control, and symlink/path confinement. Original audio is streamed without transcoding in the MVP.
 
-## 5. Playlists
+## 5. Shared playback queues
 
-- `GET /api/v1/playlists`, `POST /api/v1/playlists`.
-- `GET /api/v1/playlists/{playlistId}`, `PATCH /api/v1/playlists/{playlistId}`, `DELETE /api/v1/playlists/{playlistId}`.
-- `GET/POST/PUT /api/v1/playlists/{playlistId}/items`.
-- `DELETE /api/v1/playlists/{playlistId}/items/{itemId}`.
+Queue contents are user-owned server resources and are accessible from every authenticated device. The playback cursor and transport state are kept separately for each registered device.
 
-Playlist item identity is separate from file identity. Duplicate occurrences of the same file are allowed and order is significant. The server stores playlists; queue and playback position remain device-local for the MVP.
+- `GET /api/v1/queue` returns the active queue and playback state for the current device. It creates an empty automatic queue on first use.
+- `GET /api/v1/queues` lists all automatic and manually named queues for the current user.
+- `POST /api/v1/queues` creates and activates a new automatic queue. The previous queue is retained and remains accessible.
+- `GET /api/v1/queues/{queueId}` and `GET /api/v1/queues/{queueId}/items` read queue metadata and paginated ordered occurrences.
+- `POST/PUT /api/v1/queues/{queueId}/items` insert or replace/reorder entries; `DELETE /api/v1/queues/{queueId}/items/{itemId}` removes one occurrence.
+- `POST /api/v1/queue/save` manually names the active queue. It changes the same queue record; it does not create an immutable snapshot. The user supplies the name.
+- `PUT /api/v1/queue/activate` opens any accessible queue on the current device.
+- `PUT /api/v1/queue/state` stores this device's current item, playback position, transport state, shuffle, and repeat.
+- `POST /api/v1/queue/consume` removes one completed or explicitly advanced occurrence from the shared queue.
+
+Each queue occurrence has its own stable ID, so the same audio file may appear more than once. Queue mutations use the current queue ETag in `If-Match`; stale edits return `409 Conflict`. Device playback-state updates use a separate `expected_revision`, preventing a position update on one device from overwriting another device's state.
+
+The Android client keeps a Room copy as its immediate local playback state and retries synchronization after network recovery. Server queue data is the cross-device shared version. Switching the active queue changes only the current device's pointer; it never destroys the previous queue. Deleting a queue is refused while any device still has it active.
 
 ## 6. Admin and library operations
 
@@ -114,6 +123,6 @@ Do not assume native-client bearer-token handling is automatically safe for brow
 ## 9. Contract validation and implementation policy
 
 - CI lints `api/openapi.yaml` on every pull request.
-- Server integration tests must validate response codes, schemas, authorization, pagination, byte ranges, playlist order, and scan event behavior against the contract.
+- Server integration tests must validate response codes, schemas, authorization, pagination, byte ranges, queue order and duplicate occurrences, and scan event behavior against the contract.
 - Generated or handwritten client API bindings must consume the same source contract.
 - Endpoints specified here are planned until implemented and tested; documentation must clearly distinguish specification from deployed functionality.
