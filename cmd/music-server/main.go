@@ -336,16 +336,17 @@ func runServe(args []string) error {
 	}
 	defer db.Close()
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	apiHandler := httpapi.NewHandlerWithContext(ctx, db, serverID, version, defaultArtworkPath())
 	server := &http.Server{
 		Addr:              *listenAddress,
-		Handler:           httpapi.NewHandler(db, serverID, version),
+		Handler:           apiHandler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -356,6 +357,9 @@ func runServe(args []string) error {
 	select {
 	case err := <-serveErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = apiHandler.Shutdown(shutdownCtx)
 			return fmt.Errorf("HTTP server: %w", err)
 		}
 		return nil
@@ -364,7 +368,11 @@ func runServe(args []string) error {
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			_ = server.Close()
+			_ = apiHandler.Shutdown(shutdownCtx)
 			return fmt.Errorf("shutdown HTTP server: %w", err)
+		}
+		if err := apiHandler.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("stop background scans: %w", err)
 		}
 		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("HTTP server: %w", err)
