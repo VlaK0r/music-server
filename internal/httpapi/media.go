@@ -38,10 +38,10 @@ func (h *Handler) handleMediaStream(w http.ResponseWriter, r *http.Request) {
 	fileID := r.PathValue("fileId")
 
 	var rootPath, relativePath, fileName string
-	var fileSize, modifiedAtNS sql.NullInt64
+	var modifiedAtNS sql.NullInt64
 	var contentHash, containerFormat, audioCodec sql.NullString
 	err := h.db.QueryRowContext(r.Context(),
-		"SELECT lr.configured_path,af.relative_path,af.file_name,af.file_size_bytes,"+
+		"SELECT lr.configured_path,af.relative_path,af.file_name,"+
 			"af.modified_at_ns,af.content_hash_sha256,af.container_format,af.audio_codec "+
 			"FROM audio_files af JOIN library_roots lr ON lr.id=af.library_root_id "+
 			"JOIN libraries l ON l.id=lr.library_id "+
@@ -49,7 +49,7 @@ func (h *Handler) handleMediaStream(w http.ResponseWriter, r *http.Request) {
 			"(l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la "+
 			"WHERE la.library_id=l.id AND la.user_id=?))",
 		fileID, session.UserID, session.UserID,
-	).Scan(&rootPath, &relativePath, &fileName, &fileSize, &modifiedAtNS, &contentHash, &containerFormat, &audioCodec)
+	).Scan(&rootPath, &relativePath, &fileName, &modifiedAtNS, &contentHash, &containerFormat, &audioCodec)
 	if err == sql.ErrNoRows {
 		writeAPIError(w, http.StatusNotFound, "not_found", "Audio file was not found.")
 		return
@@ -75,7 +75,6 @@ func (h *Handler) handleMediaStream(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "Audio file is no longer available.")
 		return
 	}
-	_ = fileSize // Current stat is authoritative if the file changed after scanning.
 	modTime := info.ModTime()
 	if modifiedAtNS.Valid && modifiedAtNS.Int64 > 0 && modifiedAtNS.Int64 == info.ModTime().UnixNano() {
 		modTime = time.Unix(0, modifiedAtNS.Int64)
@@ -152,6 +151,15 @@ func openConfinedFile(rootPath, relativePath string) (*os.File, error) {
 	root, err := os.OpenRoot(rootPath)
 	if err != nil {
 		return nil, err
+	}
+	openedRootInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	if !os.SameFile(rootInfo, openedRootInfo) {
+		_ = root.Close()
+		return nil, fmt.Errorf("media root changed while it was being opened")
 	}
 	parts := strings.Split(clean, string(filepath.Separator))
 	current := ""
