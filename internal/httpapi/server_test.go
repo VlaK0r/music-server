@@ -112,3 +112,40 @@ func TestReadinessFailsWhenDatabaseIsClosed(t *testing.T) {
 		t.Fatalf("body = %q, want not_ready response", got)
 	}
 }
+
+
+func TestVersionedServerIdentityIncludesCapabilities(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "music.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	serverID, err := database.EnsureServerID(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := NewHandler(db, serverID, "test-version")
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/server", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var info serverInfoResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info.ServerID != serverID || info.ApplicationVersion != "test-version" || info.APIVersion != "v1" {
+		t.Fatalf("unexpected API v1 server identity: %+v", info)
+	}
+	if len(info.Capabilities) == 0 {
+		t.Fatal("server capabilities should not be empty")
+	}
+}
