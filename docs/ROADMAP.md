@@ -54,7 +54,7 @@ The product consists of one self-hosted server and four client experiences: Andr
 - [ ] Define the authenticated library/scan control API and live progress transport (SSE with polling fallback).
 - [ ] Publish the authoritative OpenAPI 3 contract at `api/openapi.yaml`.
 - [ ] Add API contract validation/conformance tests.
-- [ ] Confirm the first supported OS/browser matrix and validate Desktop/Web technology choices before implementation.
+- [ ] Confirm the first supported browser matrix and validate the Web technology choice before implementation. The Desktop technology spike is scheduled to run in parallel with Android implementation in Phase 7.
 
 ## Phase 4 — Server API and shared services
 
@@ -84,7 +84,25 @@ The product consists of one self-hosted server and four client experiences: Andr
 - [ ] Implement playlist CRUD and ordered playlist items, preserving duplicates.
 - [ ] Add integration tests for authorization, pagination, filtering, streaming ranges, artwork, playlists, and migrations.
 
-## Phase 5 — Android client MVP
+## Phase 5 — Admin panel MVP
+
+Proposed application: `admin` in the same `VlaK0r/music-web` workspace. It is a distinct owner-only application, not a hidden section of the music player.
+
+Admin is deliberately delivered before the music clients so the owner can operate and diagnose the server without relying on SSH or CLI commands.
+
+- [ ] Establish the shared Web workspace foundations: build tooling, design system, API client, secure browser authentication, routing, and accessibility primitives.
+- [ ] Implement an owner-only sign-in and separate administrative navigation.
+- [ ] Show server identity, version, readiness, and operational overview.
+- [ ] View and manage library roots with validation and explicit destructive-action confirmation.
+- [ ] Start/cancel scans and show live progress, history, and per-file errors.
+- [ ] View registered clients/devices and revoke sessions.
+- [ ] Show database migration/integrity state and provide safe backup/restore workflows.
+- [ ] Provide sanitized diagnostics without exposing credentials, tokens, or unnecessary absolute paths.
+- [ ] Test that non-owner sessions cannot call administrative API operations, regardless of UI state.
+
+The shared Web workspace foundations may be reused by the later Web client, but Admin and Web remain separate applications with independent navigation and authorization.
+
+## Phase 6 — Android client MVP
 
 Repository: [VlaK0r/music-android](https://github.com/VlaK0r/music-android).
 
@@ -96,40 +114,30 @@ Repository: [VlaK0r/music-android](https://github.com/VlaK0r/music-android).
 - [ ] Implement and validate ReplayGain and gapless behavior on the supported device/codec matrix.
 - [ ] Validate Android Auto browsing/playback and network interruption recovery.
 
-## Phase 6 — Desktop client MVP
+## Phase 7 — Desktop client MVP
 
 Proposed repository: `VlaK0r/music-desktop`.
 
-- [ ] Validate the desktop framework, packaging, playback engine, and OS media integration with a small prototype.
+Run the Desktop technology spike in parallel with Android implementation, then complete the Desktop MVP after the spike is accepted.
+
+- [ ] Prototype and validate the desktop framework, packaging, playback engine, and OS media integration while Android is being developed.
+- [ ] Decide and document the supported Linux, Windows, and macOS versions based on prototype results.
 - [ ] Implement server profiles, secure sign-in, and server identity verification.
 - [ ] Implement library browsing, search, filters, track details, tags, and artwork.
 - [ ] Implement playback, queue, seeking, shuffle/repeat, and server playlists.
 - [ ] Implement keyboard shortcuts, desktop media controls, and persistent local preferences.
-- [ ] Validate install/update/uninstall and playback behavior on the supported Linux, Windows, and macOS matrix.
+- [ ] Validate install/update/uninstall and playback behavior on the supported OS matrix.
 
-## Phase 7 — Web client MVP
+## Phase 8 — Web client MVP
 
-Proposed application: `web` in `VlaK0r/music-web`.
+Proposed application: `web` in `VlaK0r/music-web`, sharing workspace infrastructure with Admin but remaining a separate user-facing application.
 
-- [ ] Establish the Web workspace, UI foundations, API client, and browser authentication.
+- [ ] Implement the Web client shell, responsive navigation, API integration, and browser authentication using the shared workspace foundations.
 - [ ] Implement responsive library browsing, search, filters, track details, and artwork.
 - [ ] Implement browser playback, queue, seeking, and server playlists.
 - [ ] Handle browser autoplay policy, supported formats, expired sessions, and network recovery.
 - [ ] Validate accessibility and the supported desktop/mobile browser matrix.
 - [ ] Evaluate installable PWA support without making offline audio downloads an MVP dependency.
-
-## Phase 8 — Admin panel MVP
-
-Proposed application: `admin` in the same `VlaK0r/music-web` workspace. It is a distinct owner-only application, not a hidden section of the music player.
-
-- [ ] Implement an owner-only sign-in and administrative navigation.
-- [ ] Show server identity, version, readiness, and operational overview.
-- [ ] View and manage library roots with validation and explicit destructive-action confirmation.
-- [ ] Start/cancel scans and show live progress, history, and per-file errors.
-- [ ] View registered clients/devices and revoke sessions.
-- [ ] Show database migration/integrity state and provide safe backup/restore workflows.
-- [ ] Provide sanitized diagnostics without exposing credentials, tokens, or unnecessary absolute paths.
-- [ ] Test that non-owner sessions cannot call administrative API operations, regardless of UI state.
 
 ## Phase 9 — Cross-client stability and first release
 
