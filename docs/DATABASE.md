@@ -24,7 +24,7 @@ go run ./cmd/music-server db migrate
 go run ./cmd/music-server db status
 go run ./cmd/music-server db check
 # Override the default 15-minute timeout when needed
- go run ./cmd/music-server db check --timeout 20m
+go run ./cmd/music-server db check --timeout 20m
 
 # Specify a database file
 go run ./cmd/music-server db migrate --path ./data/dev.db
@@ -57,6 +57,10 @@ The connection layer configures:
 - a bounded connection pool.
 
 WAL allows readers to continue while a writer is active, but SQLite still serializes write transactions. Scanner writes must remain short and bounded. The Admin database integrity check runs as a background job with a 15-minute server-side deadline; the browser polls its status, so the HTTP request is not held open for the duration of a full database scan. The latest result and last successful check timestamp are persisted in the database.
+
+## Interrupted scan recovery
+
+The scanner updates `scan_runs.updated_at` after each committed batch. At server startup, all queued/running API scans are marked failed because their in-process workers cannot survive a server restart. CLI scans are marked failed only when their last progress update is older than 30 minutes; recent CLI heartbeats are left untouched. The failed run remains in history and can be retried.
 
 ## Backup and restore
 
