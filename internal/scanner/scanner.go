@@ -34,17 +34,17 @@ type Options struct {
 }
 
 type Stats struct {
-	RunID        string
-	RootID       string
-	Status       string
+	RunID           string
+	RootID          string
+	Status          string
 	FilesSeen       int64
 	FilesDiscovered int64
 	FilesAdded      int64
-	FilesUpdated int64
-	FilesSkipped int64
-	FilesMissing int64
-	Errors       int64
-	CurrentPath  string
+	FilesUpdated    int64
+	FilesSkipped    int64
+	FilesMissing    int64
+	Errors          int64
+	CurrentPath     string
 }
 
 func New(db *sql.DB) *Scanner { return &Scanner{db: db} }
