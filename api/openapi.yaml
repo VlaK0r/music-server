@@ -1757,6 +1757,10 @@ components:
           type: string
           minLength: 1
           maxLength: 120
+        device_id:
+          type: [string, 'null']
+          format: uuid
+          description: Existing server-issued device ID returned by a previous login on this installation; omit on first login.
 
     LoginResponse:
       type: object
@@ -1774,7 +1778,7 @@ components:
           const: Bearer
         csrf_token:
           type: string
-          description: Present for browser clients; send as X-CSRF-Token for state-changing requests.
+          description: Present for browser clients; derived from the session credential using HMAC-SHA256 with the context string music-csrf-v1, encoded as base64url. Send as X-CSRF-Token for state-changing requests.
 
     CurrentSession:
       type: object
