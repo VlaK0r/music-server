@@ -299,7 +299,7 @@ func printScanProgress(stats scanner.Stats, startedAt time.Time) {
 		rate = float64(stats.FilesSeen) / seconds
 	}
 	fmt.Fprintf(os.Stderr,
-		"[scan +%s] committed=%d discovered=%d added=%d updated=%d skipped=%d errors=%d rate=%.1f files/s last=%q\\n",
+		"[scan +%s] committed=%d discovered=%d added=%d updated=%d skipped=%d errors=%d rate=%.1f files/s last=%q\n",
 		elapsed.Round(time.Second), stats.FilesSeen, stats.FilesDiscovered,
 		stats.FilesAdded, stats.FilesUpdated, stats.FilesSkipped, stats.Errors,
 		rate, stats.CurrentPath,
