@@ -1,6 +1,8 @@
 # Roadmap
 
-**Current stage:** SQLite catalogue, metadata reader, incremental scanner, and initial persistent HTTP process implemented; catalogue/streaming API remains next.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, and multi-platform container publishing are implemented. The versioned application API and client applications are the next major work.
+
+The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 
 ## Phase 0 — Architecture and repository foundation
 
@@ -11,7 +13,6 @@
 - [x] Apache License 2.0 selected and added.
 - [x] Initial relational data model documented in `docs/DATA_MODEL.md`.
 - [x] SQLite schema migrations, indexes, integrity triggers, Go connection/migration code, and initial catalogue repository added.
-- [x] Deterministic MusicBrainz/Picard fixture and database/catalogue integration tests added.
 - [ ] Review and approve architecture and data-model baseline.
 - [ ] Select contribution policy and add contribution guidance.
 
@@ -39,21 +40,121 @@
 - [x] Implement full scans, scan history, per-file scan errors, and cancellation.
 - [x] Persist technical properties, source tags, normalized Recording/Release/Release Group/Release Track links, Artist Credits, ISRC, Work, genres, and embedded artwork.
 - [x] Implement incremental rescans by size and modification time, forced rescans, and missing-file detection after complete walks only.
+- [x] Add bounded parallel metadata reading, batched SQLite writes, and incremental-scan performance improvements.
+- [x] Add periodic CLI scan progress output.
 
-## Phase 3 — Catalogue and streaming API
+## Phase 3 — Product platform and API contract
 
-- [ ] Define resource IDs and DTOs from the approved data model.
-- [ ] Publish the OpenAPI contract shared with the Android repository.
-- [ ] Artists, album groups, releases, tracks, files, genres, and search.
-- [ ] Random selection and filters.
-- [ ] Authenticated audio streaming with Range support.
-- [ ] Artwork endpoints.
-- [ ] Playlist API and integration tests.
+- [x] Document the four client experiences and their responsibilities: Android, Desktop, Web, and Admin.
+- [x] Document the shared-server architecture, proposed repository boundaries, security principles, and delivery sequence.
+- [ ] Review and approve the multi-client product strategy.
+- [ ] Reconcile the current `/v1/server` endpoint with the planned `/api/v1` API namespace; define compatibility behavior.
+- [ ] Define stable resource IDs, DTOs, pagination, sorting, filters, limits, and a common error envelope.
+- [ ] Define authentication, device sessions, revocation, role/permission matrix, and browser session security.
+- [ ] Define the authenticated library/scan control API and live progress transport (SSE with polling fallback).
+- [ ] Publish the authoritative OpenAPI 3 contract at `api/openapi.yaml`.
+- [ ] Add API contract validation/conformance tests.
+- [ ] Confirm the first supported browser matrix and validate the Web technology choice before implementation. The Desktop technology spike is scheduled to run in parallel with Android implementation in Phase 7.
 
-## Phase 4 — Stability and first server release
+## Phase 4 — Server API and shared services
 
-- [ ] Backup and restore procedure.
-- [ ] Security review.
-- [ ] ARM64 and AMD64 deployment tests.
-- [ ] Raspberry Pi resource and long-running scan tests.
-- [ ] First tagged release.
+### Authentication and authorization
+
+- [ ] Implement first-owner setup and login/logout endpoints.
+- [ ] Implement revocable client/device sessions and session expiry.
+- [ ] Enforce authorization on every protected endpoint.
+- [ ] Implement a secure browser session flow, CSRF protections where applicable, and strict CORS policy.
+- [ ] Keep public self-registration disabled.
+
+### Library and administration services
+
+- [ ] Expose libraries and library roots through the API.
+- [ ] Start, inspect, and cancel scans through authenticated endpoints.
+- [ ] Expose scan history, counters, duration, status, and per-file errors.
+- [ ] Publish live scan progress using SSE, with polling fallback.
+- [ ] Expose safe server/database status needed by the Admin application.
+- [ ] Implement safe backup/restore operations and document recovery before exposing destructive restore actions.
+
+### Catalogue and media
+
+- [ ] Implement paginated artists, album groups, releases, tracks/files, genres, and tag-detail endpoints.
+- [ ] Implement search, filters, stable sorting, and bounded random selection.
+- [ ] Implement authenticated original-audio streaming with HTTP Range and seeking support.
+- [ ] Implement authenticated artwork endpoints.
+- [ ] Implement playlist CRUD and ordered playlist items, preserving duplicates.
+- [ ] Add integration tests for authorization, pagination, filtering, streaming ranges, artwork, playlists, and migrations.
+
+## Phase 5 — Admin panel MVP
+
+Proposed application: `admin` in the same `VlaK0r/music-web` workspace. It is a distinct owner-only application, not a hidden section of the music player.
+
+Admin is deliberately delivered before the music clients so the owner can operate and diagnose the server without relying on SSH or CLI commands.
+
+- [ ] Establish the shared Web workspace foundations: build tooling, design system, API client, secure browser authentication, routing, and accessibility primitives.
+- [ ] Implement an owner-only sign-in and separate administrative navigation.
+- [ ] Show server identity, version, readiness, and operational overview.
+- [ ] View and manage library roots with validation and explicit destructive-action confirmation.
+- [ ] Start/cancel scans and show live progress, history, and per-file errors.
+- [ ] View registered clients/devices and revoke sessions.
+- [ ] Show database migration/integrity state and provide safe backup/restore workflows.
+- [ ] Provide sanitized diagnostics without exposing credentials, tokens, or unnecessary absolute paths.
+- [ ] Test that non-owner sessions cannot call administrative API operations, regardless of UI state.
+
+The shared Web workspace foundations may be reused by the later Web client, but Admin and Web remain separate applications with independent navigation and authorization.
+
+## Phase 6 — Android client MVP
+
+Repository: [VlaK0r/music-android](https://github.com/VlaK0r/music-android).
+
+- [ ] Implement server profiles, secure sign-in, server identity verification, and resilient LAN/remote endpoint selection.
+- [ ] Implement library browsing, search, filters, track details, tags, and artwork.
+- [ ] Implement playback, queue, shuffle/repeat, seeking, and server playlists.
+- [ ] Implement reliable background playback, notification, lock-screen, Bluetooth, and audio-focus behavior.
+- [ ] Persist queue and playback position across process/device restarts.
+- [ ] Implement and validate ReplayGain and gapless behavior on the supported device/codec matrix.
+- [ ] Validate Android Auto browsing/playback and network interruption recovery.
+
+## Phase 7 — Desktop client MVP
+
+Proposed repository: `VlaK0r/music-desktop`.
+
+Run the Desktop technology spike in parallel with Android implementation, then complete the Desktop MVP after the spike is accepted.
+
+- [ ] Prototype and validate the desktop framework, packaging, playback engine, and OS media integration while Android is being developed.
+- [ ] Decide and document the supported Linux, Windows, and macOS versions based on prototype results.
+- [ ] Implement server profiles, secure sign-in, and server identity verification.
+- [ ] Implement library browsing, search, filters, track details, tags, and artwork.
+- [ ] Implement playback, queue, seeking, shuffle/repeat, and server playlists.
+- [ ] Implement keyboard shortcuts, desktop media controls, and persistent local preferences.
+- [ ] Validate install/update/uninstall and playback behavior on the supported OS matrix.
+
+## Phase 8 — Web client MVP
+
+Proposed application: `web` in `VlaK0r/music-web`, sharing workspace infrastructure with Admin but remaining a separate user-facing application.
+
+- [ ] Implement the Web client shell, responsive navigation, API integration, and browser authentication using the shared workspace foundations.
+- [ ] Implement responsive library browsing, search, filters, track details, and artwork.
+- [ ] Implement browser playback, queue, seeking, and server playlists.
+- [ ] Handle browser autoplay policy, supported formats, expired sessions, and network recovery.
+- [ ] Validate accessibility and the supported desktop/mobile browser matrix.
+- [ ] Evaluate installable PWA support without making offline audio downloads an MVP dependency.
+
+## Phase 9 — Cross-client stability and first release
+
+- [ ] Approve and maintain the supported client/server compatibility matrix.
+- [ ] Add end-to-end contract tests across Android, Desktop, Web, and Admin.
+- [ ] Complete security review of authentication, browser sessions, streaming, and administrative actions.
+- [ ] Complete backup and restore procedure and recovery testing.
+- [ ] Run ARM64 Raspberry Pi and AMD64 deployment/resource tests.
+- [ ] Validate concurrent clients and long-running library operation.
+- [ ] Complete accessibility, packaging, update, and operational documentation.
+- [ ] Cut the first tagged server and client releases.
+
+## Explicitly out of scope for the initial product release
+
+- Full offline audio download/library synchronization.
+- Audio transcoding.
+- Cloud accounts or a vendor-hosted backend.
+- Listening analytics, recommendations, or automatic library quality scoring.
+- Automatic metadata rewriting or modification of source audio files.
+- Cross-device playback queue synchronization.

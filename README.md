@@ -1,21 +1,34 @@
 # Music Server
 
-Сервер музыкальной библиотеки: база данных, чтение метаданных, сканер, HTTP-служба и Docker-развёртывание.
+Сервер музыкальной библиотеки: база данных, чтение метаданных, сканер, HTTP API и Docker-развёртывание.
 
-A self-hosted music library and streaming server for the Music project.
+A self-hosted music library and streaming server shared by the Android, Desktop, Web, and Admin applications.
 
-## Goals
+## Product
+
+Music is one self-hosted service with four client experiences:
+
+- **Android** — mobile library browsing and playback, including background playback and Android Auto.
+- **Desktop** — full library and playback client for Linux, Windows, and macOS.
+- **Web** — responsive browser-based library and playback client.
+- **Admin** — separate owner-facing panel for server, library, scan, and device/session operations.
+
+All clients use the same versioned API. The server remains the source of truth for catalogue, library configuration, authentication, artwork, and playlists. See [Client Platform Strategy](docs/CLIENT_PLATFORM_STRATEGY.md) for the architecture and delivery plan.
+
+Existing client repository: [VlaK0r/music-android](https://github.com/VlaK0r/music-android). Proposed repositories: `music-desktop` and `music-web` (the latter will contain separate Web and Admin applications).
+
+## Server goals
 
 - Index music stored on the owner's storage.
 - Read common audio metadata and MusicBrainz Picard-style tags without modifying source files.
-- Expose a versioned API for the Android client.
-- Stream original audio files with HTTP byte-range support.
+- Expose one versioned API for every client.
+- Stream original audio with HTTP byte-range support.
 - Keep catalogue data and playlists under the owner's control.
 - Run efficiently on ARM64 Raspberry Pi hardware and AMD64 Linux hosts.
 
 ## Project status
 
-**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner, and a persistent HTTP process with health/identity endpoints are implemented. The catalogue API, authentication endpoints, search, and audio streaming remain future phases.
+**Stage:** SQLite catalogue, read-only metadata reader, first-run owner setup, incremental library scanner with progress reporting, and a persistent HTTP process with health/identity endpoints are implemented. The authenticated catalogue/administration API and audio streaming are the next server phase; client applications are at architecture/documentation stage.
 
 ## Run with Docker Compose
 
@@ -66,11 +79,11 @@ Keep the printed **Library ID** and **Library root ID**. Scan the music library 
 docker compose run --rm music-server library scan --root-id <LIBRARY_ROOT_ID>
 ```
 
-The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite writes. While a scan is running, the CLI prints a progress snapshot to stderr every three seconds with committed and discovered file counts, added/updated/skipped totals, errors, throughput, and the last committed path. The total is not pre-counted, so the discovered count grows during filesystem traversal. Override the worker count with `--workers N` when running the scan command; ordinary scans do not calculate full-file SHA-256 hashes.
+The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite writes. While a scan is running, the CLI prints a progress snapshot to stderr every three seconds with committed and discovered file counts, added/updated/skipped totals, errors, throughput, and the last committed path. The total is not pre-counted, so the discovered count grows during filesystem traversal. Override the worker count with `--workers N`; ordinary scans do not calculate full-file SHA-256 hashes.
 
 For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
 
-**Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the music catalogue or stream audio; those API phases are still in development.
+**Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the authenticated music catalogue, administration operations, or audio streaming.
 
 To update to a new image after a successful GitHub Actions publication:
 
@@ -89,6 +102,7 @@ Do not use `docker compose down -v` unless you intend to delete the database and
 
 ## Documentation
 
+- [Client platform strategy](docs/CLIENT_PLATFORM_STRATEGY.md)
 - [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Data model](docs/DATA_MODEL.md)
@@ -123,6 +137,8 @@ go run ./cmd/music-server library init \
   --username owner \
   --name Music \
   --root /music
+
+unset MUSIC_ADMIN_PASSWORD
 ```
 
 Embedded artwork is stored separately under `./data/artwork` by default. Override it with `MUSIC_ARTWORK_PATH` or `--artwork-dir`.
@@ -130,13 +146,14 @@ Embedded artwork is stored separately under `./data/artwork` by default. Overrid
 ## Initial technology direction
 
 - Go modular monolith
-- SQLite on local storage via pinned pure-Go `modernc.org/sqlite` driver, WAL mode
-- REST/JSON API with an OpenAPI contract
+- SQLite on local storage via pinned pure-Go `modernc.org/sqlite` driver
+- REST/JSON API with an OpenAPI contract shared by every client
+- Authenticated byte-range streaming of original audio
 - Docker deployment
 - HTTPS via a reverse proxy such as Caddy
-- GitHub Actions for real audio-container fixtures, tests, and multi-platform container builds
+- GitHub Actions for tests and multi-platform container builds
 
-Go toolchain and direct dependencies are pinned in `go.mod`; CI verifies the selected versions and transitive dependency checksums.
+Client technology decisions are documented per repository and in the [Client Platform Strategy](docs/CLIENT_PLATFORM_STRATEGY.md). The Desktop and Web technology directions remain subject to a prototype before implementation.
 
 ## Design principles
 
@@ -146,10 +163,11 @@ Go toolchain and direct dependencies are pinned in `go.mod`; CI verifies the sel
 4. The server does not require an external music service to operate.
 5. API and database changes are versioned and migrated.
 6. Security and data ownership are requirements from the first implementation.
+7. Every client uses the same server contract; no client accesses the database or music roots directly.
 
 ## Build and tests
 
-The repository includes Go tests, CI checks for formatting and static analysis, and Linux ARM64/AMD64 cross-compilation. GitHub Actions also publishes tagged multi-platform images to GHCR.
+The repository includes Go tests, CI checks for formatting and static analysis, and Linux ARM64/AMD64 cross-compilation. GitHub Actions publishes tagged multi-platform images to GHCR.
 
 The Apache-2.0 license covers this project's own work; third-party dependencies keep their respective licenses. See `THIRD_PARTY_NOTICES.md`.
 
