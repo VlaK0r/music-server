@@ -205,7 +205,9 @@ func CheckIntegrity(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("run SQLite integrity_check: %w", err)
 	}
+	integrityRowsSeen := 0
 	for integrityRows.Next() {
+		integrityRowsSeen++
 		var message string
 		if err := integrityRows.Scan(&message); err != nil {
 			_ = integrityRows.Close()
@@ -226,9 +228,7 @@ func CheckIntegrity(ctx context.Context, db *sql.DB) error {
 	if err := integrityRows.Close(); err != nil {
 		return fmt.Errorf("close SQLite integrity_check results: %w", err)
 	}
-	if totalIssues == 0 && len(issues) == 0 {
-		// SQLite returns exactly one "ok" row when the database is structurally sound.
-	} else if totalIssues == 0 {
+	if integrityRowsSeen == 0 {
 		issues = append(issues, "SQLite integrity_check returned no result rows")
 	}
 
