@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, and the authenticated read-only Catalogue API are implemented. Original-audio streaming, artwork, and playlists are the next server milestones.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, and the authenticated read-only Catalogue API are implemented. Authenticated original-audio streaming with HTTP byte ranges and protected artwork delivery are implemented in PR #9. Playlist CRUD is the next server milestone.
 
 The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 

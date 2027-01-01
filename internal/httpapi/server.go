@@ -14,6 +14,7 @@ import (
 
 type Handler struct {
 	db                   *sql.DB
+	artworkDir           string
 	serverID             string
 	version              string
 	dummyPasswordHash    string
@@ -62,7 +63,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 		dummyHash = ""
 	}
 	h := &Handler{
-		db: db, serverID: serverID, version: version,
+		db: db, serverID: serverID, version: version, artworkDir: artworkDir,
 		dummyPasswordHash: dummyHash, loginLimiter: newLoginRateLimiter(),
 		scanManager:          newScanManager(ctx, db, artworkDir),
 		databaseCheckManager: newDatabaseCheckManager(ctx, db),
@@ -90,7 +91,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/server", getOnly(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, serverInfoResponse{
 			ServerID: serverID, ApplicationVersion: version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "admin.library_scans", "admin.database_integrity_check"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "media.audio_stream", "media.artwork", "admin.library_scans", "admin.database_integrity_check"},
 		})
 	}))
 
@@ -119,6 +120,13 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/genres", h.handleCatalogGenres)
 	mux.HandleFunc("/api/v1/search", h.handleCatalogSearch)
 	mux.HandleFunc("/api/v1/random/tracks", h.handleCatalogRandomTracks)
+
+	// Authenticated media delivery. File IDs are resolved server-side and
+	// paths are confined to the configured library/artwork roots.
+	mux.HandleFunc("/api/v1/files/{fileId}/stream", h.handleMediaStream)
+	mux.HandleFunc("/api/v1/releases/{releaseId}/artwork", h.handleMediaReleaseArtwork)
+	mux.HandleFunc("/api/v1/album-groups/{albumGroupId}/artwork", h.handleMediaAlbumGroupArtwork)
+	mux.HandleFunc("/api/v1/artwork/{artworkId}", h.handleMediaArtwork)
 
 	// Owner-only Admin APIs.
 	mux.HandleFunc("/api/v1/admin/overview", h.handleAdminOverview)
