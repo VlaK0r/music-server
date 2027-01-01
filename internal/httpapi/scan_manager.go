@@ -75,19 +75,6 @@ func (m *scanManager) start(libraryID, rootID string, force bool, workers int) (
 		return "", errors.New("server is shutting down")
 	}
 
-	var rootExists int
-	if err := m.db.QueryRowContext(m.ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM library_roots
-			WHERE id=? AND library_id=? AND is_enabled=1
-		)
-	`, rootID, libraryID).Scan(&rootExists); err != nil {
-		return "", fmt.Errorf("validate library root: %w", err)
-	}
-	if rootExists != 1 {
-		return "", sql.ErrNoRows
-	}
-
 	id, err := database.NewID()
 	if err != nil {
 		return "", err
@@ -101,10 +88,14 @@ func (m *scanManager) start(libraryID, rootID string, force bool, workers int) (
 		return "", errScanAlreadyActive
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	_, err = m.db.ExecContext(ctx, `
+	result, err := m.db.ExecContext(ctx, `
 		INSERT INTO scan_runs(id,library_root_id,status,updated_at,requested_via)
-		VALUES(?,?,'queued',?,'api')
-	`, id, rootID, nowText)
+		SELECT ?,?,'queued',?,'api'
+		WHERE EXISTS(
+			SELECT 1 FROM library_roots
+			WHERE id=? AND library_id=? AND is_enabled=1
+		)
+	`, id, rootID, nowText, rootID, libraryID)
 	if err != nil {
 		cancel()
 		m.mu.Unlock()
@@ -112,6 +103,17 @@ func (m *scanManager) start(libraryID, rootID string, force bool, workers int) (
 			return "", errScanAlreadyActive
 		}
 		return "", fmt.Errorf("queue library scan: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		cancel()
+		m.mu.Unlock()
+		return "", fmt.Errorf("check queued scan insertion: %w", err)
+	}
+	if affected != 1 {
+		cancel()
+		m.mu.Unlock()
+		return "", sql.ErrNoRows
 	}
 	job := &managedScan{
 		id: id, rootID: rootID, cancel: cancel, startedAt: now,
