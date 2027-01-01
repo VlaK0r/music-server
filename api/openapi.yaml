@@ -1114,7 +1114,7 @@ paths:
       description: |
         Changes only this device's active queue reference and playback cursor.
         The previous queue is retained; queue contents are shared across
-        devices, while playback position/state remain device-specific.
+        devices, while playback position/state remain specific to each device and each queue it has opened.
         Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
@@ -1142,9 +1142,9 @@ paths:
       operationId: updateDevicePlaybackState
       summary: Persist this device's playback position and transport settings
       description: |
-        The state is device-scoped and does not change playback position on
-        another device. expected_revision must match the latest state revision
-        returned for this device. Browser clients must send X-CSRF-Token.
+        The state is scoped to a device and queue. Reopening a queue restores that device's
+        saved cursor; updates never change playback position on another device.
+        expected_revision must match the latest state revision returned for this device/queue pair. Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
         - webSession: []

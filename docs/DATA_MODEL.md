@@ -62,8 +62,10 @@ erDiagram
     USERS ||--o{ PLAYBACK_QUEUES : owns
     PLAYBACK_QUEUES ||--o{ PLAYBACK_QUEUE_ITEMS : contains
     AUDIO_FILES ||--o{ PLAYBACK_QUEUE_ITEMS : selected_as
-    CLIENT_DEVICES ||--o| DEVICE_PLAYBACK_STATE : stores
-    PLAYBACK_QUEUES ||--o{ DEVICE_PLAYBACK_STATE : active_on
+    CLIENT_DEVICES ||--o| DEVICE_ACTIVE_QUEUES : selects
+    PLAYBACK_QUEUES ||--o{ DEVICE_ACTIVE_QUEUES : active_on
+    CLIENT_DEVICES ||--o{ DEVICE_PLAYBACK_STATE : stores
+    PLAYBACK_QUEUES ||--o{ DEVICE_PLAYBACK_STATE : remembers_state
 ```
 
 The diagram is conceptual. Optional foreign keys are shown with optional cardinality; implementation constraints are described below.

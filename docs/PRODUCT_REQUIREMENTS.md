@@ -67,7 +67,7 @@ The data model must distinguish a local audio file from the MusicBrainz entities
 - A named queue is the same mutable queue, not a frozen copy: adding, reordering, deleting, and consuming entries updates it.
 - Preserve explicit order and duplicate occurrences; each occurrence has its own stable queue-item ID.
 - Remove completed or explicitly advanced entries through the queue-consume operation.
-- Keep the current item, playback position, playing/paused state, shuffle, and repeat settings per device. One device must not unexpectedly control another device's playback.
+- Keep the current item, playback position, playing/paused state, shuffle, and repeat settings per device and per queue, restoring that state when the device reopens the queue. One device must not unexpectedly control another device's playback.
 - Use queue revisions to reject stale edits from another device instead of silently overwriting changes.
 - Keep a local Room copy and pending changes on Android so playback and queue editing remain available during network outages; synchronize when connectivity returns.
 
