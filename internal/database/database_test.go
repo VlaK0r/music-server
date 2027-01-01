@@ -24,8 +24,8 @@ func TestMigrationsAreIdempotentAndEnableWAL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate(): %v", err)
 	}
-	if len(first) != 5 {
-		t.Fatalf("migration count=%d, want 5", len(first))
+	if len(first) != 6 {
+		t.Fatalf("migration count=%d, want 6", len(first))
 	}
 	for _, m := range first {
 		if !m.Applied || m.Checksum == "" {
