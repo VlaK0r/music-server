@@ -194,31 +194,82 @@ func Migrate(ctx context.Context, db *sql.DB) ([]Migration, error) {
 }
 
 // CheckIntegrity runs SQLite's structural and foreign-key consistency checks.
+// It consumes every result row so multiple structural or foreign-key violations
+// are reported instead of silently stopping at the first one.
 func CheckIntegrity(ctx context.Context, db *sql.DB) error {
-	var integrity string
-	if err := db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrity); err != nil {
+	const maxReportedIssues = 100
+	issues := make([]string, 0)
+	totalIssues := 0
+
+	integrityRows, err := db.QueryContext(ctx, `PRAGMA integrity_check`)
+	if err != nil {
 		return fmt.Errorf("run SQLite integrity_check: %w", err)
 	}
-	if integrity != "ok" {
-		return fmt.Errorf("SQLite integrity_check failed: %s", integrity)
+	for integrityRows.Next() {
+		var message string
+		if err := integrityRows.Scan(&message); err != nil {
+			_ = integrityRows.Close()
+			return fmt.Errorf("read SQLite integrity_check result: %w", err)
+		}
+		if message == "ok" {
+			continue
+		}
+		totalIssues++
+		if len(issues) < maxReportedIssues {
+			issues = append(issues, "SQLite integrity_check: "+message)
+		}
 	}
-	rows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err := integrityRows.Err(); err != nil {
+		_ = integrityRows.Close()
+		return fmt.Errorf("read SQLite integrity_check results: %w", err)
+	}
+	if err := integrityRows.Close(); err != nil {
+		return fmt.Errorf("close SQLite integrity_check results: %w", err)
+	}
+	if totalIssues == 0 && len(issues) == 0 {
+		// SQLite returns exactly one "ok" row when the database is structurally sound.
+	} else if totalIssues == 0 {
+		issues = append(issues, "SQLite integrity_check returned no result rows")
+	}
+
+	foreignKeyRows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
 	if err != nil {
 		return fmt.Errorf("run SQLite foreign_key_check: %w", err)
 	}
-	defer rows.Close()
-	if rows.Next() {
+	for foreignKeyRows.Next() {
 		var table string
 		var rowID sql.NullInt64
 		var parent string
-		var fkID int64
-		if err := rows.Scan(&table, &rowID, &parent, &fkID); err != nil {
-			return fmt.Errorf("read foreign-key violation: %w", err)
+		var foreignKeyID int64
+		if err := foreignKeyRows.Scan(&table, &rowID, &parent, &foreignKeyID); err != nil {
+			_ = foreignKeyRows.Close()
+			return fmt.Errorf("read SQLite foreign_key_check result: %w", err)
 		}
-		return fmt.Errorf("foreign-key violation: table=%s rowid=%v parent=%s fk=%d", table, rowID, parent, fkID)
+		totalIssues++
+		if len(issues) < maxReportedIssues {
+			rowIDText := "NULL"
+			if rowID.Valid {
+				rowIDText = strconv.FormatInt(rowID.Int64, 10)
+			}
+			issues = append(issues, fmt.Sprintf(
+				"foreign-key violation: table=%s rowid=%s parent=%s fk=%d",
+				table, rowIDText, parent, foreignKeyID,
+			))
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate foreign_key_check: %w", err)
+	if err := foreignKeyRows.Err(); err != nil {
+		_ = foreignKeyRows.Close()
+		return fmt.Errorf("read SQLite foreign_key_check results: %w", err)
+	}
+	if err := foreignKeyRows.Close(); err != nil {
+		return fmt.Errorf("close SQLite foreign_key_check results: %w", err)
+	}
+
+	if totalIssues > len(issues) {
+		issues = append(issues, fmt.Sprintf("%d additional issue(s) omitted", totalIssues-len(issues)))
+	}
+	if len(issues) > 0 {
+		return fmt.Errorf("%s", strings.Join(issues, "; "))
 	}
 	return nil
 }
