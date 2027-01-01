@@ -277,7 +277,6 @@ func (h *Handler) handleAdminScanEvents(w http.ResponseWriter, r *http.Request) 
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
 	if run.Status != "queued" && run.Status != "running" {
@@ -291,12 +290,27 @@ func (h *Handler) handleAdminScanEvents(w http.ResponseWriter, r *http.Request) 
 		flusher.Flush()
 		return
 	}
-	if h.scanManager.progress(scanID) == nil {
+	events, unsubscribe, subscribed := h.scanManager.subscribe(scanID)
+	if !subscribed {
+		latest, latestErr := h.loadAdminScan(r, scanID)
+		if latestErr != nil {
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "The scan status could not be refreshed.")
+			return
+		}
+		if latest.Status == "completed" || latest.Status == "failed" || latest.Status == "cancelled" {
+			eventName := "scan.completed"
+			if latest.Status == "failed" {
+				eventName = "scan.failed"
+			} else if latest.Status == "cancelled" {
+				eventName = "scan.cancelled"
+			}
+			writeSSEEvent(w, eventName, latest)
+			flusher.Flush()
+			return
+		}
 		writeAPIError(w, http.StatusConflict, "scan_worker_unavailable", "The scan is marked active in the database but is not managed by the current server process.")
 		return
 	}
-
-	events, unsubscribe := h.scanManager.subscribe(scanID)
 	defer unsubscribe()
 	flusher.Flush()
 	keepAlive := time.NewTicker(15 * time.Second)
