@@ -1,7 +1,7 @@
 # API Contract
 
 **Document version:** 0.3  
-**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Original-audio streaming, artwork delivery, and playlists remain specified but are not yet implemented.
+**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. Playlists remain specified but are not yet implemented.
 
 ## 1. Contract ownership and compatibility
 
@@ -68,7 +68,7 @@ Streaming supports HTTP byte ranges:
 - `200 OK` for a normal full response.
 - Range and seeking tests must include real files and Android Media3, desktop playback, and browser playback.
 
-Audio and protected artwork require authorization. The server resolves file IDs internally and never accepts arbitrary filesystem paths from clients. Original audio is streamed without transcoding in the MVP.
+These endpoints are implemented and covered by integration tests for byte ranges, HEAD, access control, and symlink/path confinement. Original audio is streamed without transcoding in the MVP.
 
 ## 5. Playlists
 
