@@ -63,7 +63,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 		db: db, serverID: serverID, version: version,
 		dummyPasswordHash: dummyHash, loginLimiter: newLoginRateLimiter(),
 		scanManager: newScanManager(ctx, db, artworkDir),
-		startedAt: time.Now(),
+		startedAt:   time.Now(),
 	}
 
 	mux := http.NewServeMux()

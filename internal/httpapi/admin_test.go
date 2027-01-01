@@ -18,13 +18,13 @@ import (
 )
 
 type adminTestFixture struct {
-	db *sql.DB
-	handler *Handler
-	token string
-	userID string
+	db        *sql.DB
+	handler   *Handler
+	token     string
+	userID    string
 	libraryID string
-	rootID string
-	rootPath string
+	rootID    string
+	rootPath  string
 }
 
 func setupAdminTest(t *testing.T) adminTestFixture {

@@ -420,7 +420,6 @@ func TestScanRootUsesBoundedConcurrentMetadataReaders(t *testing.T) {
 	}
 }
 
-
 func TestScanRootUpdatesPrecreatedQueuedRunAndPersistsFinalProgress(t *testing.T) {
 	db, rootID := openScannerTestDB(t)
 	ctx := context.Background()

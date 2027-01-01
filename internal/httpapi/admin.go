@@ -14,27 +14,27 @@ import (
 )
 
 type adminOverviewResponse struct {
-	Server serverInfoResponse `json:"server"`
-	UptimeSeconds int64 `json:"uptime_seconds"`
-	Database adminOverviewDatabase `json:"database"`
-	Libraries adminOverviewLibraries `json:"libraries"`
-	ActiveScans int64 `json:"active_scans"`
+	Server        serverInfoResponse     `json:"server"`
+	UptimeSeconds int64                  `json:"uptime_seconds"`
+	Database      adminOverviewDatabase  `json:"database"`
+	Libraries     adminOverviewLibraries `json:"libraries"`
+	ActiveScans   int64                  `json:"active_scans"`
 }
 
 type adminOverviewDatabase struct {
-	Ready bool `json:"ready"`
-	SchemaVersion int `json:"schema_version"`
+	Ready         bool `json:"ready"`
+	SchemaVersion int  `json:"schema_version"`
 }
 
 type adminOverviewLibraries struct {
-	Count int64 `json:"count"`
+	Count        int64 `json:"count"`
 	IndexedFiles int64 `json:"indexed_files"`
 }
 
 type adminLibrary struct {
-	ID string `json:"id"`
-	Name string `json:"name"`
-	RootCount int `json:"root_count"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	RootCount int    `json:"root_count"`
 }
 
 type adminLibraryList struct {
@@ -42,9 +42,9 @@ type adminLibraryList struct {
 }
 
 type libraryRootResponse struct {
-	ID string `json:"id"`
+	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
-	IsEnabled bool `json:"is_enabled"`
+	IsEnabled   bool   `json:"is_enabled"`
 }
 
 type libraryRootList struct {
@@ -52,32 +52,32 @@ type libraryRootList struct {
 }
 
 type createLibraryRootRequest struct {
-	Path string `json:"path"`
+	Path        string `json:"path"`
 	DisplayName string `json:"display_name"`
 }
 
 type updateLibraryRootRequest struct {
 	DisplayName *string `json:"display_name"`
-	IsEnabled *bool `json:"is_enabled"`
+	IsEnabled   *bool   `json:"is_enabled"`
 }
 
 type migrationStatusResponse struct {
-	Version int `json:"version"`
-	Name string `json:"name"`
-	Applied bool `json:"applied"`
+	Version int    `json:"version"`
+	Name    string `json:"name"`
+	Applied bool   `json:"applied"`
 }
 
 type databaseStatusResponse struct {
-	SchemaVersion int `json:"schema_version"`
-	Migrations []migrationStatusResponse `json:"migrations"`
-	IntegrityCheckAvailable bool `json:"integrity_check_available"`
-	LastIntegrityCheckAt *time.Time `json:"last_integrity_check_at"`
+	SchemaVersion           int                       `json:"schema_version"`
+	Migrations              []migrationStatusResponse `json:"migrations"`
+	IntegrityCheckAvailable bool                      `json:"integrity_check_available"`
+	LastIntegrityCheckAt    *time.Time                `json:"last_integrity_check_at"`
 }
 
 type databaseCheckResponse struct {
-	Status string `json:"status"`
+	Status    string    `json:"status"`
 	CheckedAt time.Time `json:"checked_at"`
-	Messages []string `json:"messages"`
+	Messages  []string  `json:"messages"`
 }
 
 func (h *Handler) requireOwner(w http.ResponseWriter, r *http.Request) (authenticatedSession, bool) {
@@ -145,9 +145,9 @@ func (h *Handler) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans"},
 		},
 		UptimeSeconds: int64(time.Since(h.startedAt).Seconds()),
-		Database: adminOverviewDatabase{Ready: true, SchemaVersion: schemaVersion},
-		Libraries: adminOverviewLibraries{Count: libraryCount, IndexedFiles: indexedFiles},
-		ActiveScans: activeScans,
+		Database:      adminOverviewDatabase{Ready: true, SchemaVersion: schemaVersion},
+		Libraries:     adminOverviewLibraries{Count: libraryCount, IndexedFiles: indexedFiles},
+		ActiveScans:   activeScans,
 	})
 }
 
@@ -397,7 +397,7 @@ func (h *Handler) handleAdminDatabaseStatus(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	result := databaseStatusResponse{
-		Migrations: make([]migrationStatusResponse, 0, len(migrations)),
+		Migrations:              make([]migrationStatusResponse, 0, len(migrations)),
 		IntegrityCheckAvailable: true,
 	}
 	for _, migration := range migrations {

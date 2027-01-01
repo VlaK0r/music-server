@@ -19,15 +19,15 @@ var (
 )
 
 type scanProgressResponse struct {
-	ScanID string `json:"scan_id"`
-	FilesSeen int64 `json:"files_seen"`
-	FilesDiscovered int64 `json:"files_discovered"`
-	FilesAdded int64 `json:"files_added"`
-	FilesUpdated int64 `json:"files_updated"`
-	FilesSkipped int64 `json:"files_skipped"`
-	ErrorsCount int64 `json:"errors_count"`
-	ElapsedSeconds float64 `json:"elapsed_seconds"`
-	RateFilesPerSecond float64 `json:"rate_files_per_second"`
+	ScanID              string  `json:"scan_id"`
+	FilesSeen           int64   `json:"files_seen"`
+	FilesDiscovered     int64   `json:"files_discovered"`
+	FilesAdded          int64   `json:"files_added"`
+	FilesUpdated        int64   `json:"files_updated"`
+	FilesSkipped        int64   `json:"files_skipped"`
+	ErrorsCount         int64   `json:"errors_count"`
+	ElapsedSeconds      float64 `json:"elapsed_seconds"`
+	RateFilesPerSecond  float64 `json:"rate_files_per_second"`
 	CurrentRelativePath *string `json:"current_relative_path"`
 }
 
@@ -37,22 +37,22 @@ type scanEvent struct {
 }
 
 type managedScan struct {
-	id string
-	rootID string
-	cancel context.CancelFunc
+	id        string
+	rootID    string
+	cancel    context.CancelFunc
 	startedAt time.Time
-	progress scanProgressResponse
+	progress  scanProgressResponse
 }
 
 type scanManager struct {
-	db *sql.DB
-	artworkDir string
-	ctx context.Context
-	mu sync.Mutex
-	activeByID map[string]*managedScan
+	db           *sql.DB
+	artworkDir   string
+	ctx          context.Context
+	mu           sync.Mutex
+	activeByID   map[string]*managedScan
 	activeByRoot map[string]string
-	subscribers map[string]map[chan scanEvent]struct{}
-	wg sync.WaitGroup
+	subscribers  map[string]map[chan scanEvent]struct{}
+	wg           sync.WaitGroup
 }
 
 func newScanManager(ctx context.Context, db *sql.DB, artworkDir string) *scanManager {
@@ -61,9 +61,9 @@ func newScanManager(ctx context.Context, db *sql.DB, artworkDir string) *scanMan
 	}
 	return &scanManager{
 		db: db, artworkDir: artworkDir, ctx: ctx,
-		activeByID: make(map[string]*managedScan),
+		activeByID:   make(map[string]*managedScan),
 		activeByRoot: make(map[string]string),
-		subscribers: make(map[string]map[chan scanEvent]struct{}),
+		subscribers:  make(map[string]map[chan scanEvent]struct{}),
 	}
 }
 
@@ -200,14 +200,14 @@ func (m *scanManager) update(job *managedScan, stats scanner.Stats) {
 		rate = float64(stats.FilesSeen) / elapsed
 	}
 	progress := scanProgressResponse{
-		ScanID: job.id,
-		FilesSeen: stats.FilesSeen,
-		FilesDiscovered: stats.FilesDiscovered,
-		FilesAdded: stats.FilesAdded,
-		FilesUpdated: stats.FilesUpdated,
-		FilesSkipped: stats.FilesSkipped,
-		ErrorsCount: stats.Errors,
-		ElapsedSeconds: elapsed,
+		ScanID:             job.id,
+		FilesSeen:          stats.FilesSeen,
+		FilesDiscovered:    stats.FilesDiscovered,
+		FilesAdded:         stats.FilesAdded,
+		FilesUpdated:       stats.FilesUpdated,
+		FilesSkipped:       stats.FilesSkipped,
+		ErrorsCount:        stats.Errors,
+		ElapsedSeconds:     elapsed,
 		RateFilesPerSecond: rate,
 	}
 	if stats.CurrentPath != "" {

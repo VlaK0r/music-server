@@ -13,49 +13,49 @@ import (
 )
 
 type adminPageInfo struct {
-	Limit int `json:"limit"`
-	Offset int `json:"offset"`
-	Total int64 `json:"total"`
-	HasMore bool `json:"has_more"`
+	Limit   int   `json:"limit"`
+	Offset  int   `json:"offset"`
+	Total   int64 `json:"total"`
+	HasMore bool  `json:"has_more"`
 }
 
 type scanRunResponse struct {
-	ID string `json:"id"`
-	RootID string `json:"root_id"`
-	Status string `json:"status"`
-	StartedAt *time.Time `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at"`
-	FilesSeen int64 `json:"files_seen"`
-	FilesAdded int64 `json:"files_added"`
-	FilesUpdated int64 `json:"files_updated"`
-	FilesSkipped int64 `json:"files_skipped"`
-	FilesMissing int64 `json:"files_missing"`
-	ErrorsCount int64 `json:"errors_count"`
-	LastError *string `json:"last_error"`
+	ID           string                `json:"id"`
+	RootID       string                `json:"root_id"`
+	Status       string                `json:"status"`
+	StartedAt    *time.Time            `json:"started_at"`
+	FinishedAt   *time.Time            `json:"finished_at"`
+	FilesSeen    int64                 `json:"files_seen"`
+	FilesAdded   int64                 `json:"files_added"`
+	FilesUpdated int64                 `json:"files_updated"`
+	FilesSkipped int64                 `json:"files_skipped"`
+	FilesMissing int64                 `json:"files_missing"`
+	ErrorsCount  int64                 `json:"errors_count"`
+	LastError    *string               `json:"last_error"`
 	LiveProgress *scanProgressResponse `json:"live_progress"`
 }
 
 type scanRunPageResponse struct {
 	Items []scanRunResponse `json:"items"`
-	Page adminPageInfo `json:"page"`
+	Page  adminPageInfo     `json:"page"`
 }
 
 type scanStartRequest struct {
-	RootID string `json:"root_id"`
-	Force bool `json:"force"`
-	Workers int `json:"workers"`
+	RootID  string `json:"root_id"`
+	Force   bool   `json:"force"`
+	Workers int    `json:"workers"`
 }
 
 type scanErrorResponse struct {
-	ID string `json:"id"`
+	ID           string  `json:"id"`
 	RelativePath *string `json:"relative_path"`
-	ErrorCode string `json:"error_code"`
-	Message string `json:"message"`
+	ErrorCode    string  `json:"error_code"`
+	Message      string  `json:"message"`
 }
 
 type scanErrorPageResponse struct {
 	Items []scanErrorResponse `json:"items"`
-	Page adminPageInfo `json:"page"`
+	Page  adminPageInfo       `json:"page"`
 }
 
 func (h *Handler) handleAdminLibraryScans(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +94,7 @@ func (h *Handler) handleAdminLibraryScans(w http.ResponseWriter, r *http.Request
 		defer rows.Close()
 		result := scanRunPageResponse{
 			Items: make([]scanRunResponse, 0),
-			Page: makeAdminPageInfo(limit, offset, total),
+			Page:  makeAdminPageInfo(limit, offset, total),
 		}
 		for rows.Next() {
 			var scanID string
@@ -238,7 +238,7 @@ func (h *Handler) handleAdminScanErrors(w http.ResponseWriter, r *http.Request) 
 	defer rows.Close()
 	result := scanErrorPageResponse{
 		Items: make([]scanErrorResponse, 0),
-		Page: makeAdminPageInfo(limit, offset, total),
+		Page:  makeAdminPageInfo(limit, offset, total),
 	}
 	for rows.Next() {
 		var item scanErrorResponse
