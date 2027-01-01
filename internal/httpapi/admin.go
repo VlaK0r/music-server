@@ -289,29 +289,38 @@ func (h *Handler) handleAdminLibraryRoot(w http.ResponseWriter, r *http.Request)
 				return
 			}
 		}
-		if input.IsEnabled != nil && !*input.IsEnabled && h.rootHasActiveScan(r.Context(), rootID) {
-			writeAPIError(w, http.StatusConflict, "scan_active", "A library root cannot be disabled while a scan is active.")
-			return
-		}
+		var result sql.Result
+		var err error
 		switch {
 		case input.DisplayName != nil && input.IsEnabled != nil:
-			_, err := h.db.ExecContext(r.Context(), "UPDATE library_roots SET display_name=?,is_enabled=? WHERE id=? AND library_id=?", *input.DisplayName, boolToInt(*input.IsEnabled), rootID, libraryID)
-			if err != nil {
-				writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root could not be updated.")
-				return
-			}
+			result, err = h.db.ExecContext(r.Context(),
+				"UPDATE library_roots SET display_name=?,is_enabled=? WHERE id=? AND library_id=? AND (?=1 OR NOT EXISTS (SELECT 1 FROM scan_runs WHERE library_root_id=? AND status IN ('queued','running')))",
+				*input.DisplayName, boolToInt(*input.IsEnabled), rootID, libraryID, boolToInt(*input.IsEnabled), rootID)
 		case input.DisplayName != nil:
-			_, err := h.db.ExecContext(r.Context(), "UPDATE library_roots SET display_name=? WHERE id=? AND library_id=?", *input.DisplayName, rootID, libraryID)
-			if err != nil {
-				writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root could not be updated.")
-				return
-			}
+			result, err = h.db.ExecContext(r.Context(),
+				"UPDATE library_roots SET display_name=? WHERE id=? AND library_id=?",
+				*input.DisplayName, rootID, libraryID)
 		default:
-			_, err := h.db.ExecContext(r.Context(), "UPDATE library_roots SET is_enabled=? WHERE id=? AND library_id=?", boolToInt(*input.IsEnabled), rootID, libraryID)
-			if err != nil {
-				writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root could not be updated.")
-				return
+			result, err = h.db.ExecContext(r.Context(),
+				"UPDATE library_roots SET is_enabled=? WHERE id=? AND library_id=? AND (?=1 OR NOT EXISTS (SELECT 1 FROM scan_runs WHERE library_root_id=? AND status IN ('queued','running')))",
+				boolToInt(*input.IsEnabled), rootID, libraryID, boolToInt(*input.IsEnabled), rootID)
+		}
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root could not be updated.")
+			return
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root update could not be verified.")
+			return
+		}
+		if affected == 0 {
+			if h.rootHasActiveScan(r.Context(), rootID) {
+				writeAPIError(w, http.StatusConflict, "scan_active", "A library root cannot be disabled while a scan is active.")
+			} else {
+				writeAPIError(w, http.StatusNotFound, "not_found", "The library root was not found.")
 			}
+			return
 		}
 		h.writeLibraryRoot(w, r, rootID)
 	case http.MethodDelete:
@@ -319,18 +328,24 @@ func (h *Handler) handleAdminLibraryRoot(w http.ResponseWriter, r *http.Request)
 			writeAPIError(w, http.StatusBadRequest, "confirmation_required", "Confirm root removal with X-Confirm-Action: remove-library-root.")
 			return
 		}
-		if h.rootHasActiveScan(r.Context(), rootID) {
-			writeAPIError(w, http.StatusConflict, "scan_active", "A library root cannot be removed while a scan is active.")
-			return
-		}
-		result, err := h.db.ExecContext(r.Context(), "DELETE FROM library_roots WHERE id=? AND library_id=?", rootID, libraryID)
+		result, err := h.db.ExecContext(r.Context(),
+			"DELETE FROM library_roots WHERE id=? AND library_id=? AND NOT EXISTS (SELECT 1 FROM scan_runs WHERE library_root_id=? AND status IN ('queued','running'))",
+			rootID, libraryID, rootID)
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root could not be removed.")
 			return
 		}
 		affected, err := result.RowsAffected()
-		if err != nil || affected == 0 {
-			writeAPIError(w, http.StatusNotFound, "not_found", "The library root was not found.")
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "The library root removal could not be verified.")
+			return
+		}
+		if affected == 0 {
+			if h.rootHasActiveScan(r.Context(), rootID) {
+				writeAPIError(w, http.StatusConflict, "scan_active", "A library root cannot be removed while a scan is active.")
+			} else {
+				writeAPIError(w, http.StatusNotFound, "not_found", "The library root was not found.")
+			}
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
