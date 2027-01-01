@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -210,6 +212,13 @@ func (h *Handler) handleAdminScanErrors(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusNotFound, "not_found", "The scan was not found.")
 		return
 	}
+	var configuredRoot string
+	if err := h.db.QueryRowContext(r.Context(),
+		"SELECT root.configured_path FROM scan_runs run JOIN library_roots root ON root.id=run.library_root_id WHERE run.id=?",
+		scanID).Scan(&configuredRoot); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "The scan library root could not be loaded.")
+		return
+	}
 	limit, offset, ok := parseAdminPagination(w, r)
 	if !ok {
 		return
@@ -242,6 +251,7 @@ func (h *Handler) handleAdminScanErrors(w http.ResponseWriter, r *http.Request) 
 			value := relativePath.String
 			item.RelativePath = &value
 		}
+		item.Message = sanitizeLibraryRootPath(item.Message, configuredRoot)
 		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -341,12 +351,13 @@ func (h *Handler) handleAdminScanEvents(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) loadAdminScan(r *http.Request, scanID string) (scanRunResponse, error) {
 	var run scanRunResponse
 	var startedAt, finishedAt, lastError sql.NullString
+	var configuredRoot string
 	err := h.db.QueryRowContext(r.Context(),
-		"SELECT id,library_root_id,status,started_at,finished_at,files_seen,files_added,files_updated,files_skipped,files_missing,errors_count,last_error FROM scan_runs WHERE id=?",
+		"SELECT run.id,run.library_root_id,run.status,run.started_at,run.finished_at,run.files_seen,run.files_added,run.files_updated,run.files_skipped,run.files_missing,run.errors_count,run.last_error,root.configured_path FROM scan_runs run JOIN library_roots root ON root.id=run.library_root_id WHERE run.id=?",
 		scanID).Scan(
 		&run.ID, &run.RootID, &run.Status, &startedAt, &finishedAt,
 		&run.FilesSeen, &run.FilesAdded, &run.FilesUpdated, &run.FilesSkipped,
-		&run.FilesMissing, &run.ErrorsCount, &lastError,
+		&run.FilesMissing, &run.ErrorsCount, &lastError, &configuredRoot,
 	)
 	if err != nil {
 		return run, err
@@ -364,7 +375,7 @@ func (h *Handler) loadAdminScan(r *http.Request, scanID string) (scanRunResponse
 		}
 	}
 	if lastError.Valid {
-		value := lastError.String
+		value := sanitizeLibraryRootPath(lastError.String, configuredRoot)
 		run.LastError = &value
 	}
 	run.LiveProgress = h.scanManager.progress(scanID)
@@ -412,4 +423,16 @@ data: %s
 		return false
 	}
 	return true
+}
+
+func sanitizeLibraryRootPath(message, configuredRoot string) string {
+	if configuredRoot == "" {
+		return message
+	}
+	message = strings.ReplaceAll(message, configuredRoot, "[library-root]")
+	slashPath := filepath.ToSlash(configuredRoot)
+	if slashPath != configuredRoot {
+		message = strings.ReplaceAll(message, slashPath, "[library-root]")
+	}
+	return message
 }
