@@ -29,8 +29,8 @@ type databaseCheckResultResponse struct {
 }
 
 type databaseCheckStatusResponse struct {
-	Running   bool                         `json:"running"`
-	StartedAt *time.Time                   `json:"started_at"`
+	Running    bool                         `json:"running"`
+	StartedAt  *time.Time                   `json:"started_at"`
 	LastResult *databaseCheckResultResponse `json:"last_result"`
 }
 
@@ -81,7 +81,7 @@ func (m *databaseCheckManager) run(ctx context.Context, cancel context.CancelFun
 	result := &databaseCheckResultResponse{
 		Status: "ok", CheckedAt: checkedAt,
 		DurationMS: time.Since(startedAt).Milliseconds(),
-		Messages: []string{"SQLite integrity_check and foreign_key_check passed."},
+		Messages:   []string{"SQLite integrity_check and foreign_key_check passed."},
 	}
 	if err != nil {
 		result.Status = "failed"

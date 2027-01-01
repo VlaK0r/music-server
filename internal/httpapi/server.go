@@ -13,15 +13,15 @@ import (
 )
 
 type Handler struct {
-	db                *sql.DB
-	serverID          string
-	version           string
-	dummyPasswordHash string
-	loginLimiter      *loginRateLimiter
-	scanManager       *scanManager
+	db                   *sql.DB
+	serverID             string
+	version              string
+	dummyPasswordHash    string
+	loginLimiter         *loginRateLimiter
+	scanManager          *scanManager
 	databaseCheckManager *databaseCheckManager
-	startedAt         time.Time
-	mux               http.Handler
+	startedAt            time.Time
+	mux                  http.Handler
 }
 
 type statusResponse struct {
@@ -64,9 +64,9 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	h := &Handler{
 		db: db, serverID: serverID, version: version,
 		dummyPasswordHash: dummyHash, loginLimiter: newLoginRateLimiter(),
-		scanManager: newScanManager(ctx, db, artworkDir),
+		scanManager:          newScanManager(ctx, db, artworkDir),
 		databaseCheckManager: newDatabaseCheckManager(ctx, db),
-		startedAt:   time.Now(),
+		startedAt:            time.Now(),
 	}
 
 	mux := http.NewServeMux()
