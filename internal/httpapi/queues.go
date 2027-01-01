@@ -845,7 +845,6 @@ func (h *Handler) handleActivatePlaybackQueue(w http.ResponseWriter, r *http.Req
 	writeJSON(w, 200, currentQueueResponse{Queue: queue, PlaybackState: state})
 }
 
-func boolToInt(value bool) int { if value { return 1 }; return 0 }
 
 func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.queueWriteSession(w, r, http.MethodPut); if !ok { return }
