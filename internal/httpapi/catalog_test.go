@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -85,6 +86,78 @@ func TestCatalogueReadAPI(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("catalogue is scoped to owned and shared libraries", func(t *testing.T) {
+		var passwordHash string
+		if err := db.QueryRow("SELECT password_hash FROM users WHERE id=?", ownerID).Scan(&passwordHash); err != nil {
+			t.Fatal(err)
+		}
+		const readerID = "00000000-0000-4000-8000-000000000200"
+		if _, err := db.Exec("INSERT INTO users(id,username,password_hash,role) VALUES(?,?,?,'user')",
+			readerID, "catalog-reader", passwordHash); err != nil {
+			t.Fatal(err)
+		}
+
+		payload, err := json.Marshal(map[string]string{
+			"username": "catalog-reader", "password": authTestPassword,
+			"client_type": "native", "platform": "linux", "device_name": "Catalog reader",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(string(payload)))
+		request.RemoteAddr = "192.0.2.11:43210"
+		loginResponseRecorder := httptest.NewRecorder()
+		handler.ServeHTTP(loginResponseRecorder, request)
+		if loginResponseRecorder.Code != http.StatusOK {
+			t.Fatalf("reader login status=%d body=%s", loginResponseRecorder.Code, loginResponseRecorder.Body.String())
+		}
+		var readerLogin loginResponse
+		if err := json.Unmarshal(loginResponseRecorder.Body.Bytes(), &readerLogin); err != nil {
+			t.Fatal(err)
+		}
+
+		assertHidden := func() {
+			t.Helper()
+			response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/artists", readerLogin.AccessToken, nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("unshared artists status=%d body=%s", response.Code, response.Body.String())
+			}
+			var page struct {
+				Items []json.RawMessage `json:"items"`
+				Page struct { Total int64 `json:"total"` } `json:"page"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil { t.Fatal(err) }
+			if len(page.Items) != 0 || page.Page.Total != 0 {
+				t.Fatalf("unshared library leaked catalogue entries: %+v", page)
+			}
+			fileResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/files/"+fileID, readerLogin.AccessToken, nil)
+			if fileResponse.Code != http.StatusNotFound {
+				t.Fatalf("unshared file status=%d body=%s, want 404", fileResponse.Code, fileResponse.Body.String())
+			}
+		}
+		assertHidden()
+
+		if _, err := db.Exec("INSERT INTO library_access(library_id,user_id,permission) VALUES(?,?,'read')", libraryID, readerID); err != nil {
+			t.Fatal(err)
+		}
+		visible := adminTestRequest(t, handler, http.MethodGet, "/api/v1/artists", readerLogin.AccessToken, nil)
+		if visible.Code != http.StatusOK {
+			t.Fatalf("shared artists status=%d body=%s", visible.Code, visible.Body.String())
+		}
+		var sharedPage struct {
+			Items []json.RawMessage `json:"items"`
+			Page struct { Total int64 `json:"total"` } `json:"page"`
+		}
+		if err := json.Unmarshal(visible.Body.Bytes(), &sharedPage); err != nil { t.Fatal(err) }
+		if len(sharedPage.Items) != 1 || sharedPage.Page.Total != 1 {
+			t.Fatalf("shared library was not visible: %+v", sharedPage)
+		}
+		sharedFile := adminTestRequest(t, handler, http.MethodGet, "/api/v1/files/"+fileID, readerLogin.AccessToken, nil)
+		if sharedFile.Code != http.StatusOK {
+			t.Fatalf("shared file status=%d body=%s", sharedFile.Code, sharedFile.Body.String())
+		}
+	})
 
 	t.Run("album group artist credit preserves parts", func(t *testing.T) {
 		response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/album-groups/"+groupID, login.AccessToken, nil)
