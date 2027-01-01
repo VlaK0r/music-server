@@ -57,10 +57,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 
 	// Manual save supplies the name and upgrades the active queue in place.
 	saveBody, _ := json.Marshal(map[string]string{"name":"Road trip"})
-	saved := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queue/save", fixture.token, saveBody)
-	saved.Header().Set("If-Match", ""1"")
-	// Re-issue with the precondition header attached to the request.
-	saveReq := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/save", fixture.token, saveBody, map[string]string{"If-Match": ""1""})
+	saveReq := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/save", fixture.token, saveBody, map[string]string{"If-Match": "\"1\""})
 	if saveReq.Code != http.StatusOK { t.Fatalf("save queue status=%d body=%s", saveReq.Code, saveReq.Body.String()) }
 	if err := json.Unmarshal(saveReq.Body.Bytes(), &queue); err != nil { t.Fatal(err) }
 	if queue.Kind != "saved" || queue.Name == nil || *queue.Name != "Road trip" { t.Fatalf("manual name not applied: %+v", queue) }
@@ -68,7 +65,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	// Mutating the named queue changes the same queue and preserves duplicates.
 	addBody, _ := json.Marshal(map[string]any{"file_id":fileC})
 	added := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
-		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":""2""})
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":"\"2\""})
 	if added.Code != http.StatusCreated { t.Fatalf("add queue item status=%d body=%s", added.Code, added.Body.String()) }
 	var addedItem playbackQueueItemDTO
 	if err := json.Unmarshal(added.Body.Bytes(), &addedItem); err != nil { t.Fatal(err) }
@@ -81,7 +78,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if current.PlaybackState.CurrentItemID == nil { t.Fatal("initial current item is missing") }
 	consumeBody, _ := json.Marshal(map[string]string{"item_id":*current.PlaybackState.CurrentItemID})
 	consumed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
-		fixture.token, consumeBody, map[string]string{"If-Match":""3""})
+		fixture.token, consumeBody, map[string]string{"If-Match":"\"3\""})
 	if consumed.Code != http.StatusOK { t.Fatalf("consume item status=%d body=%s", consumed.Code, consumed.Body.String()) }
 	if err := json.Unmarshal(consumed.Body.Bytes(), &current); err != nil { t.Fatal(err) }
 	if current.Queue.ItemCount != 3 { t.Fatalf("consuming one occurrence left %d items, want 3", current.Queue.ItemCount) }
@@ -128,7 +125,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 
 	// Editing the shared queue from device two is visible on device one.
 	secondAdd := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
-		"/api/v1/queues/"+queue.ID+"/items", secondLogin.AccessToken, addBody, map[string]string{"If-Match":""4""})
+		"/api/v1/queues/"+queue.ID+"/items", secondLogin.AccessToken, addBody, map[string]string{"If-Match":"\"4\""})
 	if secondAdd.Code != http.StatusCreated { t.Fatalf("second-device queue edit status=%d body=%s", secondAdd.Code, secondAdd.Body.String()) }
 	firstCurrent := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
 	if err := json.Unmarshal(firstCurrent.Body.Bytes(), &current); err != nil { t.Fatal(err) }
@@ -140,7 +137,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 
 	// Replaying a stale queue revision is rejected instead of silently overwriting device two's edit.
 	stale := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
-		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":""4""})
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":"\"4\""})
 	if stale.Code != http.StatusConflict { t.Fatalf("stale revision status=%d want 409 body=%s", stale.Code, stale.Body.String()) }
 }
 
