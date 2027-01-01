@@ -60,6 +60,10 @@ func runDB(args []string) error {
 		return usageError()
 	}
 
+	if action == "check" {
+		return runDBCheck(args[1:])
+	}
+
 	flags := newFlags("db " + action)
 	databasePath := flags.String("path", defaultDBPath(), "SQLite database file path")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -328,20 +332,14 @@ func runServe(args []string) error {
 		_ = db.Close()
 		return fmt.Errorf("apply database migrations: %w", err)
 	}
-	recoveredAt := time.Now().UTC().Format(time.RFC3339Nano)
-	recovered, err := db.ExecContext(startupCtx, `
-		UPDATE scan_runs
-		SET status='failed',finished_at=?,updated_at=?,
-		    last_error='API scan interrupted by a previous server process; start a new scan to retry.'
-		WHERE requested_via='api' AND status IN ('queued','running')
-	`, recoveredAt, recoveredAt)
+	recovered, err := database.RecoverInterruptedScans(startupCtx, db, time.Now())
 	if err != nil {
 		cancelStartup()
 		_ = db.Close()
-		return fmt.Errorf("recover interrupted API scans: %w", err)
+		return fmt.Errorf("recover interrupted scans: %w", err)
 	}
-	if count, countErr := recovered.RowsAffected(); countErr == nil && count > 0 {
-		log.Printf("marked %d interrupted API scan(s) as failed", count)
+	if recovered > 0 {
+		log.Printf("marked %d interrupted or stale scan(s) as failed", recovered)
 	}
 	serverID, err := database.EnsureServerID(startupCtx, db)
 	cancelStartup()
@@ -454,7 +452,7 @@ func envOrDefault(name, fallback string) string {
 func usageError() error {
 	return fmt.Errorf(
 		"usage: music-server version | serve [--listen :8080] [--path ./data/music.db] | healthcheck [--url URL] | " +
-			"db migrate|status|check [--path ./data/music.db] | " +
+			"db migrate|status|check [--path ./data/music.db] [--timeout 15m] | " +
 			"library init --root /music [--username owner --name Music] | " +
 			"library add-root --library-id ID --root /archive [--name Archive] | " +
 			"library scan --root-id ID [--force] [--workers N] (or set MUSIC_DB_PATH)",
