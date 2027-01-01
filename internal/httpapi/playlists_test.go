@@ -69,6 +69,7 @@ func TestPlaylistCRUDPreservesOrderedDuplicateItems(t *testing.T) {
 		}
 		return item
 	}
+
 	one := add(fileA, nil)
 	zero := 0
 	two := add(fileB, &zero)
@@ -93,7 +94,8 @@ func TestPlaylistCRUDPreservesOrderedDuplicateItems(t *testing.T) {
 	}
 	for i, item := range detail.Items {
 		if item.Position != i || item.File.ID != want[i] {
-			t.Fatalf("item %d: position=%d file=%s want position=%d file=%s", i, item.Position, item.File.ID, i, want[i])
+			t.Fatalf("item %d: position=%d file=%s want position=%d file=%s",
+				i, item.Position, item.File.ID, i, want[i])
 		}
 	}
 
@@ -173,7 +175,9 @@ func TestPlaylistCRUDPreservesOrderedDuplicateItems(t *testing.T) {
 	}
 	var listBody struct {
 		Items []playlistDTO `json:"items"`
-		Page struct { Total int64 `json:"total"` } `json:"page"`
+		Page struct {
+			Total int64 `json:"total"`
+		} `json:"page"`
 	}
 	if err := json.Unmarshal(list.Body.Bytes(), &listBody); err != nil {
 		t.Fatal(err)
