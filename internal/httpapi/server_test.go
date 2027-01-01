@@ -66,7 +66,7 @@ func TestOperationalEndpoints(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
 		}
-		var info serverInfoResponse
+		var info legacyServerInfoResponse
 		if err := json.Unmarshal(response.Body.Bytes(), &info); err != nil {
 			t.Fatal(err)
 		}
