@@ -1068,7 +1068,7 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		return
 	}
 	defer tx.Rollback()
-	newRevision, err := queueRevisionTx(r.Context(), tx, state.QueueID, session.UserID, expected)
+	_, err = queueRevisionTx(r.Context(), tx, state.QueueID, session.UserID, expected)
 	if err != nil {
 		writeQueueError(w, err, "The queue changed before the completed item could be removed.")
 		return
