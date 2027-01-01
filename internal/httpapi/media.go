@@ -21,7 +21,8 @@ type mediaAsset struct {
 func (h *Handler) mediaSession(w http.ResponseWriter, r *http.Request, allowHead bool) (authenticatedSession, bool) {
 	if r.Method != http.MethodGet && !(allowHead && r.Method == http.MethodHead) {
 		if allowHead {
-			methodNotAllowed(w, http.MethodGet, http.MethodHead)
+			w.Header().Set("Allow", "GET, HEAD")
+			writeJSON(w, http.StatusMethodNotAllowed, statusResponse{Status: "method_not_allowed"})
 		} else {
 			methodNotAllowed(w, http.MethodGet)
 		}
