@@ -244,16 +244,19 @@ func (m *scanManager) cancelScan(scanID string) error {
 	return nil
 }
 
-func (m *scanManager) subscribe(scanID string) (<-chan scanEvent, func()) {
+func (m *scanManager) subscribe(scanID string) (<-chan scanEvent, func(), bool) {
 	channel := make(chan scanEvent, 16)
 	m.mu.Lock()
+	job, ok := m.activeByID[scanID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, nil, false
+	}
 	if m.subscribers[scanID] == nil {
 		m.subscribers[scanID] = make(map[chan scanEvent]struct{})
 	}
 	m.subscribers[scanID][channel] = struct{}{}
-	if job, ok := m.activeByID[scanID]; ok {
-		channel <- scanEvent{Name: "scan.progress", Data: job.progress}
-	}
+	channel <- scanEvent{Name: "scan.progress", Data: job.progress}
 	m.mu.Unlock()
 
 	unsubscribe := func() {
@@ -269,7 +272,7 @@ func (m *scanManager) subscribe(scanID string) (<-chan scanEvent, func()) {
 		}
 		m.mu.Unlock()
 	}
-	return channel, unsubscribe
+	return channel, unsubscribe, true
 }
 
 func (m *scanManager) broadcastLocked(scanID string, event scanEvent) {
