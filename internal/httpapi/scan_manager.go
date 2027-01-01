@@ -102,8 +102,8 @@ func (m *scanManager) start(libraryID, rootID string, force bool, workers int) (
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	_, err = m.db.ExecContext(ctx, `
-		INSERT INTO scan_runs(id,library_root_id,status,updated_at)
-		VALUES(?,?,'queued',?)
+		INSERT INTO scan_runs(id,library_root_id,status,updated_at,requested_via)
+		VALUES(?,?,'queued',?,'api')
 	`, id, rootID, nowText)
 	if err != nil {
 		cancel()
