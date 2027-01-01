@@ -150,6 +150,19 @@ func (m *scanManager) run(ctx context.Context, job *managedScan, force bool, wor
 			WHERE id=? AND status='queued'
 		`, status, now, now, lastError, job.id)
 		stats = scanner.Stats{RunID: job.id, RootID: job.rootID, Status: status}
+	} else if scanErr != nil && (stats.Status == "" || stats.Status == "running") {
+		status := "failed"
+		lastError := scanErr.Error()
+		if ctx.Err() != nil {
+			status = "cancelled"
+			lastError = ctx.Err().Error()
+		}
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		_, _ = m.db.ExecContext(context.Background(), `
+			UPDATE scan_runs SET status=?,finished_at=?,updated_at=?,last_error=?
+			WHERE id=? AND status IN ('queued','running')
+		`, status, now, now, lastError, job.id)
+		stats.Status = status
 	}
 	m.update(job, stats)
 
