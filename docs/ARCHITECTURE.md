@@ -1,150 +1,151 @@
 # Server Architecture
 
-**Document version:** 0.2
+**Document version:** 0.3
 
 ## 1. Architectural style
 
 Use a modular monolith: one Go service with clearly separated internal packages. Do not split the MVP into microservices.
 
-This keeps deployment and resource usage small while preserving boundaries between the API, catalogue, scanner, metadata extraction, streaming, authentication, and persistence.
+The same server supports four client experiences: Android, Desktop, Web, and a separate Admin application. All clients use the same versioned API. They do not connect directly to SQLite, the artwork cache, or music directories.
+
+This keeps deployment and resource usage small while preserving boundaries between the API, catalogue, scanner, metadata extraction, streaming, authentication, administration, and persistence.
 
 ## 2. High-level components
 
 ```text
-Android client
-    |
-    | HTTPS / REST + JSON / audio byte ranges
-    v
-Reverse proxy (Caddy or equivalent)
-    |
-    v
-Go server
-    +-- API and request validation
-    +-- Authentication and authorization
-    +-- Catalogue and search
-    +-- Library scanner
-    +-- Metadata normalization
-    +-- Artwork handling
-    +-- Audio streaming
-    +-- Playlist management
-    |
-    +-- SQLite database on local disk
-    +-- Artwork cache
-    |
-    +-- Read-only mounted music directories
+ Android client      Desktop client       Web client       Admin app
+       |                    |                  |                |
+       +--------------------+------------------+----------------+
+                                      |
+                         HTTPS / versioned REST + JSON
+                         audio byte ranges / scan events
+                                      |
+                             Reverse proxy (optional)
+                                      |
+                                  Go server
+       +------------------------------+------------------------------+
+       |                              |                              |
+  Authentication                 User API                       Admin API
+  and authorization        catalogue/search/playlists       library/scan/ops
+       |                              |                              |
+       +------------------------------+------------------------------+
+                                      |
+                 +--------------------+--------------------+
+                 |                    |                    |
+              Scanner             Metadata             Streaming
+              and jobs             reader             and artwork
+                 |                    |                    |
+                 +--------------------+--------------------+
+                                      |
+                     SQLite database + artwork cache
+                                      |
+                       read-only mounted music roots
 ```
 
-The reverse proxy is optional for trusted local-network use. Internet-facing deployments must use HTTPS.
+The reverse proxy is optional for trusted local-network use. Internet-facing deployments must use HTTPS. Browser clients additionally require a strict CORS and browser-session security policy.
 
-## 3. Suggested package boundaries
+## 3. Client and server boundaries
 
-- `cmd/server`: executable and startup wiring
-- `internal/api`: routes, request/response DTOs, validation
-- `internal/auth`: Argon2id password hashing and password verification
+- The server is the source of truth for the catalogue, accounts, library roots, authorization, artwork metadata, and playlists.
+- Android, Desktop, and Web are user-facing music clients. They share API semantics but may use platform-specific UI, playback engines, persistence, and OS integrations.
+- Admin is a distinct owner-facing application. It uses separately authorized administrative endpoints; it is not granted access merely because its UI is hidden from normal users.
+- Clients may cache catalogue pages and artwork. They must not write directly to the server database or original audio files.
+- Server playlists are shared data. Playback queues and playback position are device-local in the MVP.
+
+## 4. Suggested server package boundaries
+
+- `cmd/music-server`: executable and startup wiring
+- `internal/httpapi`: routes, request/response DTOs, validation, middleware
+- `internal/auth`: Argon2id password hashing, authentication, sessions, authorization
+- `internal/admin`: server/library/device operations exposed to authorized administrators
 - `internal/library`: first-run owner setup and configured library roots
-- `internal/library`: library roots and catalogue operations
-- `internal/scanner`: symlink-safe filesystem traversal, scan jobs, incremental change detection, missing-file handling
-- `internal/metadata`: read-only TagLib/WASM metadata reader, Picard canonical mapping, embedded artwork extraction
-- `internal/catalog`: artists, albums/releases, tracks, genres, search
+- `internal/catalog`: artists, albums/releases, tracks, genres, search, and playlist operations
 - `internal/streaming`: safe file access, range requests, stream headers
-- `internal/artwork`: embedded/sidecar image extraction and cache
-- `internal/playlists`: playlist and ordered playlist-entry operations
+- `internal/scanner`: symlink-safe filesystem traversal, scan jobs, progress, incremental change detection, missing-file handling
+- `internal/metadata`: read-only TagLib/WASM metadata reader, Picard canonical mapping, embedded artwork extraction
+- `internal/artwork`: artwork validation, attribution, and cache operations
 - `internal/database`: SQLite connection, embedded migrations, integrity checks, stable server identity
 - `internal/config`: configuration parsing and validation
 
 The exact package layout may evolve, but domain logic must not depend on HTTP handlers.
 
-## 4. Database: SQLite
+## 5. Shared API contract
 
-The initial implementation uses the pinned pure-Go driver `modernc.org/sqlite` (version `v1.64.0`) with Go `1.27.5` toolchain. This avoids CGO for the Raspberry Pi ARM64 and VPS AMD64 builds. See [DATABASE.md](DATABASE.md) for operational commands and connection settings.
+The OpenAPI 3 document in `api/openapi.yaml` is the authoritative contract shared by all clients.
+
+- Use versioned REST/JSON for catalogue, authentication, playlists, library operations, and administration.
+- Use authenticated HTTP byte ranges for original-audio streaming.
+- Use Server-Sent Events for one-way scan progress where practical; polling remains a fallback.
+- Keep health/readiness checks separate from user-facing API resources.
+- Use common error envelopes, stable opaque IDs, bounded pagination, sorting, and filters.
+- Expose API version and server capabilities so clients can identify supported features.
+- Maintain contract/conformance tests so implementations and generated clients do not silently diverge.
+
+The operational endpoints `/healthz` and `/readyz` remain. The canonical versioned identity endpoint should be `/api/v1/server`; keep `/v1/server` as a temporary compatibility alias during transition.
+
+## 6. Database: SQLite
+
+The initial implementation uses the pinned pure-Go `modernc.org/sqlite` driver with WAL mode. This avoids CGO for the Raspberry Pi ARM64 and VPS AMD64 builds. See [DATABASE.md](DATABASE.md) for operational commands and connection settings.
 
 SQLite is the default for MVP because the service is primarily read-heavy, runs as one process, and benefits from a database that does not require a separate daemon.
 
 Operating rules:
 
 - Keep the database on a local filesystem, not a network share.
-- Enable foreign-key enforcement.
-- Use WAL mode after validating the selected SQLite driver and deployment filesystem.
-- Configure a bounded busy timeout.
-- Keep write transactions short.
-- Serialize scanner writes through a single writer or bounded write queue.
-- Batch metadata changes in small transactions.
-- Use explicit schema migrations.
-- Use SQLite's online backup API or a consistent backup procedure; do not assume copying only the main database file is safe while WAL is active.
+- Enable foreign-key checks on every connection.
+- Use short, bounded write transactions.
+- Serialize or bound writes because SQLite permits only one writer at a time even when WAL allows readers and a writer to coexist.
+- Keep database migrations explicit, ordered, checksummed, and additive after deployment.
+- Provide a safe backup/restore procedure before the first stable release.
 
-WAL allows readers to continue while a writer is active, but SQLite still has one writer at a time. If deployment grows to multiple server instances or sustained concurrent writes, reassess PostgreSQL. Do not migrate merely because a second user is added.
+## 7. Authentication and authorization
 
-The initial schema and its implementation status are documented in [DATA_MODEL.md](DATA_MODEL.md). The SQL migrations are embedded in the binary, checksummed, and applied transactionally.
+- The first installation creates one owner; public self-registration is disabled.
+- Every protected operation is authorized by the server.
+- Native clients use revocable device/client sessions.
+- Browser clients require secure session handling, CSRF protections where applicable, strict CORS, and explicit expiry/logout semantics.
+- Administrative actions have a separate permission boundary and are initially owner-only.
+- Credentials, tokens, cookies, and authorization headers must never be logged.
+- A configured LAN and remote URL may be treated as alternate paths only after they report the same stable server identity.
 
-## 5. Core data concepts
+Credential format, refresh semantics, browser cookie/token handling, and detailed permissions must be specified before endpoint implementation.
 
-Keep the local file identity separate from external music entities.
+## 8. Streaming and artwork
 
-Suggested core records:
+- Stream the original indexed file; do not transcode in the MVP.
+- Resolve file IDs to indexed paths inside the server and verify the path remains under its configured root.
+- Never accept arbitrary filesystem paths from clients.
+- Implement correct HTTP Range behavior, including 206 and 416 responses.
+- Authorize audio and protected artwork requests.
+- Serve artwork from the managed cache with correct content type and validators.
+- Keep source music directories read-only.
 
-- `users`: owner account now; future accounts later
-- `libraries`: logical music collections
-- `library_roots`: configured filesystem roots
-- `audio_files`: local audio files and technical properties
-- `recordings` and `release_tracks`: separate catalogue entities, linked to physical files
-- `file_tags`: multi-valued canonical and source tag values, retained per physical file
-- `artists`: catalogue artist identities
-- `albums` / `releases`: local release grouping
-- `release_groups`: optional MusicBrainz Release Group identity
-- `genres`: normalized genre values
-- `artist_credits` / `artist_credit_parts`: ordered artist names and join phrases
-- `artwork`: artwork metadata and cache references
-- `playlists` and `playlist_tracks`: user-owned ordered lists
-- `user_settings`: per-user preferences
+## 9. Scan progress and administration
 
-MusicBrainz IDs should be stored in dedicated typed fields or a normalized external-identifier table. Do not use display strings as entity identity.
+The scanner already reports progress to the CLI. The next server API phase will expose safe scan controls and status for the Admin app:
 
-A local `tracks` row represents a file. Its Recording MBID and Release Track MBID are references to external entities; they do not replace the local file ID.
+- Start, inspect, and cancel an authorized scan.
+- Return durable scan-run summaries and per-file errors.
+- Publish live progress through SSE where practical, with polling fallback.
+- Keep the final scan record in SQLite; UI progress is informational and must not replace the durable result.
 
-## 6. Metadata ingestion
+The Admin app accesses these operations only through the server API. It does not mount host paths or inspect the database directly.
 
-Format-specific readers map file tags into:
+## 10. Repository boundaries
 
-1. Canonical catalogue properties used for browsing and search.
-2. A loss-minimizing tag collection retaining the source tag name, canonical name when known, value, and value order.
-3. Technical file properties such as codec, duration, sample rate, channel count, and bit depth when reliably available.
-4. Artwork records stored outside the text tag table.
+- `music-server`: backend, database, scanner, API contract, and container images.
+- `music-android`: Android app and Android-specific playback/system integration.
+- `music-desktop` (proposed): desktop app and desktop-specific integration.
+- `music-web` (proposed): two separate browser applications, Web music client and Admin panel.
 
-Do not rewrite tags or audio files during scanning.
+Keep Web and Admin in one browser workspace initially to share authentication, API types, design primitives, and build tooling. They remain distinct applications with separate navigation and access control. Do not force all clients to share a UI or playback engine.
 
-Unknown textual tags must be retained. Unsupported binary frames must not be misrepresented as text; record their presence only when the parser can identify them safely. The original source file remains unchanged.
+## 11. Non-functional requirements
 
-The metadata reader uses `go.senan.xyz/taglib` (TagLib 2.1.1 through an embedded WebAssembly binary) and performs read-only tag/property/image operations. The scanner preserves every returned multi-value tag, maps Picard Recording and Release Track identifiers separately, and stores embedded artwork in a content-addressed cache.
-
-The scanner considers a file unchanged when its size and nanosecond modification time match the previous scan. Changed files are read by a bounded metadata-worker pool; one SQLite writer persists results in small batches. Ordinary scans do not read full audio contents to calculate SHA-256: `content_hash_sha256` remains nullable and is reserved for an explicit verification or on-demand operation. Embedded artwork bytes are extracted only when a release or release group does not already have artwork, avoiding repeated extraction from every track on an album. Files are marked missing only after a complete successful traversal; partial filesystem errors never trigger mass-missing updates.
-
-## 7. Filesystem safety
-
-- Library roots are configured by the administrator.
-- Resolve file IDs to stored relative paths under a configured root.
-- Reject path traversal and symlink escapes outside the root.
-- Mount music directories read-only in Docker.
-- Never accept an arbitrary path from an API request.
-- Treat unreadable or malformed files as per-file scan errors, not fatal whole-scan failures.
-
-## 8. API and compatibility
-
-- Prefix endpoints with `/api/v1`.
-- Maintain an OpenAPI document as the API source of truth.
-- Use stable opaque IDs for local entities.
-- Paginate catalogue endpoints.
-- Return structured errors with stable error codes.
-- Do not expose internal database rows directly.
-- Introduce a new API version only for an intentional breaking change.
-
-## 9. Network deployment
-
-The same server has a stable `server_id` regardless of whether the client connects through a LAN URL, public HTTPS URL, or VPN address.
-
-The Android client may store multiple base URLs for the same server. It must verify server identity before switching endpoints.
-
-A VPS is not required for server operation. It may optionally provide a VPN relay or reverse-proxy entry point where direct inbound access is unavailable.
-
-## 10. Observability
-
-Provide structured logs and health endpoints. Logs may include scan IDs, local track IDs, operation names, and error codes, but must not contain passwords, tokens, or full authorization headers.
+- Predictable memory and CPU usage on Raspberry Pi hardware.
+- Read requests remain available during normal library scanning.
+- Long-running scans are cancellable and report progress.
+- API responses are bounded and paginated.
+- Errors are actionable and sanitized.
+- The service supports ARM64 and AMD64.
+- Client compatibility is governed by the versioned API contract, not by assumptions about synchronized deployments.
