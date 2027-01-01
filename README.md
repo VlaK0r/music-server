@@ -83,7 +83,7 @@ The scanner uses a CPU-aware bounded metadata-worker pool and batched SQLite wri
 
 For another music directory, set `MUSIC_LIBRARY_PATH` in `.env` and recreate the container, or mount additional paths in Compose and register them with `library add-root`. See [Docker deployment](docs/DOCKER.md) for administration, backups, network binding, and troubleshooting.
 
-**Current API limit:** the persistent HTTP process currently exposes only `/healthz`, `/readyz`, and `/v1/server`. It does not yet expose the authenticated music catalogue, administration operations, or audio streaming.
+**Current API status:** the server exposes `/healthz`, `/readyz`, server identity, native/browser authentication, device/session management, and the initial owner-only Admin API for server overview, library roots, scan operations/progress/history/errors, and database checks. Catalogue/search, playlists, artwork delivery, and audio streaming remain under development.
 
 To update to a new image after a successful GitHub Actions publication:
 
