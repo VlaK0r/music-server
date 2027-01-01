@@ -1418,7 +1418,6 @@ paths:
       security:
         - bearerAuth: []
         - webSession: []
-          csrfToken: []
       responses:
         '200':
           description: Current job state and latest completed result, if available.
