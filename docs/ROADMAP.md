@@ -52,8 +52,10 @@ The product consists of one self-hosted server and four client experiences: Andr
 - [ ] Define stable resource IDs, DTOs, pagination, sorting, filters, limits, and a common error envelope.
 - [ ] Define authentication, device sessions, revocation, role/permission matrix, and browser session security.
 - [ ] Define the authenticated library/scan control API and live progress transport (SSE with polling fallback).
-- [ ] Publish the authoritative OpenAPI 3 contract at `api/openapi.yaml`.
-- [ ] Add API contract validation/conformance tests.
+- [x] Draft the shared OpenAPI 3.1 contract at `api/openapi.yaml`, covering authentication, catalogue, media, playlists, library scans, and Admin operations.
+- [x] Add an OpenAPI lint step to GitHub Actions CI.
+- [ ] Review and freeze the OpenAPI contract before client implementation.
+- [ ] Add server API conformance/integration tests against the OpenAPI contract.
 - [ ] Confirm the first supported browser matrix and validate the Web technology choice before implementation. The Desktop technology spike is scheduled to run in parallel with Android implementation in Phase 7.
 
 ## Phase 4 — Server API and shared services
