@@ -85,6 +85,7 @@ type queueStateUpdateRequest struct {
 	PlaybackStatus string `json:"playback_status"`
 	ShuffleEnabled bool `json:"shuffle_enabled"`
 	RepeatMode string `json:"repeat_mode"`
+	ExpectedRevision int64 `json:"expected_revision"`
 }
 type queueConsumeRequest struct { ItemID string `json:"item_id"` }
 
@@ -344,6 +345,8 @@ func writeQueueError(w http.ResponseWriter, err error, fallback string) {
 		writeAPIError(w, http.StatusConflict, "queue_name_taken", "A saved queue with this name already exists.")
 	case errors.Is(err, errQueueActive):
 		writeAPIError(w, http.StatusConflict, "queue_is_active", "This queue is active on at least one device. Switch those devices to another queue before deleting it.")
+	case err != nil && err.Error() == "device_required":
+		writeAPIError(w, http.StatusConflict, "device_required", "This session is not associated with a registered device. Sign in again from this device.")
 	case errors.Is(err, errQueueFileUnavailable):
 		writeAPIError(w, http.StatusNotFound, "file_unavailable", "One or more files are not indexed or are not available to this account.")
 	default:
@@ -362,7 +365,7 @@ func (h *Handler) handleCurrentQueue(w http.ResponseWriter, r *http.Request) {
 	if err != nil { writeQueueError(w, err, "The playback state could not be loaded."); return }
 	queue, err := h.loadPlaybackQueue(r.Context(), state.QueueID, session.UserID)
 	if err != nil { writeQueueError(w, err, "The current queue could not be loaded."); return }
-	setQueueETag(w, state.Revision)
+	setQueueETag(w, queue.Revision)
 	writeJSON(w, http.StatusOK, currentQueueResponse{Queue: queue, PlaybackState: state})
 }
 
@@ -682,6 +685,8 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 	kept := make(map[string]struct{}, len(input.Items))
 	newIDs := make([]string, len(input.Items))
 	for i, item := range input.Items {
+		input.Items[i].ItemID = strings.TrimSpace(item.ItemID)
+		item.ItemID = input.Items[i].ItemID
 		if item.ItemID == "" {
 			id, idErr := database.NewID()
 			if idErr != nil { writeQueueError(w, idErr, "Queue item IDs could not be generated."); return }
@@ -836,7 +841,7 @@ func (h *Handler) handleActivatePlaybackQueue(w http.ResponseWriter, r *http.Req
 	if err != nil { writeQueueError(w, err, "Playback state could not be loaded."); return }
 	queue, err := h.loadPlaybackQueue(r.Context(), state.QueueID, session.UserID)
 	if err != nil { writeQueueError(w, err, "The active queue could not be loaded."); return }
-	setQueueETag(w, state.Revision)
+	setQueueETag(w, queue.Revision)
 	writeJSON(w, 200, currentQueueResponse{Queue: queue, PlaybackState: state})
 }
 
@@ -844,10 +849,9 @@ func boolToInt(value bool) int { if value { return 1 }; return 0 }
 
 func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.queueWriteSession(w, r, http.MethodPut); if !ok { return }
-	expected, ok := queueExpectedRevision(w, r); if !ok { return }
 	var input queueStateUpdateRequest
 	if !decodeQueueJSON(w, r, &input) { return }
-	if input.PositionMS < 0 { writeAPIError(w, 422, "validation_error", "position_ms cannot be negative."); return }
+	if input.PositionMS < 0 || input.ExpectedRevision < 1 { writeAPIError(w, 422, "validation_error", "position_ms must be non-negative and expected_revision must be positive."); return }
 	switch input.PlaybackStatus {
 	case "playing", "paused", "stopped":
 	default: writeAPIError(w, 422, "validation_error", "playback_status must be playing, paused, or stopped."); return
@@ -858,7 +862,7 @@ func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http
 	}
 	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String)
 	if err != nil { writeQueueError(w, err, "Playback state could not be loaded."); return }
-	if state.Revision != expected { writeQueueError(w, errQueueConflict, "Playback state changed on this device."); return }
+	if state.Revision != input.ExpectedRevision { writeQueueError(w, errQueueConflict, "Playback state changed on this device."); return }
 	if input.CurrentItemID != nil {
 		var exists int
 		if err := h.db.QueryRowContext(r.Context(),
@@ -874,7 +878,7 @@ func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http
 		    revision=revision+1,updated_at=?
 		WHERE client_device_id=? AND revision=?
 	`, input.CurrentItemID, input.PositionMS, input.PlaybackStatus, boolToInt(input.ShuffleEnabled),
-		input.RepeatMode, time.Now().UTC().Format(time.RFC3339Nano), session.DeviceID.String, expected)
+		input.RepeatMode, time.Now().UTC().Format(time.RFC3339Nano), session.DeviceID.String, input.ExpectedRevision)
 	if err != nil { writeQueueError(w, err, "Playback state could not be updated."); return }
 	affected, err := result.RowsAffected()
 	if err != nil || affected == 0 { writeQueueError(w, errQueueConflict, "Playback state changed on this device."); return }
