@@ -90,7 +90,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/server", getOnly(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, serverInfoResponse{
 			ServerID: serverID, ApplicationVersion: version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans", "admin.database_integrity_check"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "catalog.read", "catalog.search", "catalog.random", "admin.library_scans", "admin.database_integrity_check"},
 		})
 	}))
 
@@ -101,7 +101,26 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/devices", h.handleListDevices)
 	mux.HandleFunc("/api/v1/devices/{deviceId}/sessions/{sessionId}", h.handleRevokeOwnDeviceSession)
 
-	// Owner-only Admin APIs. Catalogue and media endpoints are added separately.
+	// Authenticated catalogue APIs. Every query is restricted to libraries
+	// owned by or shared with the current user.
+	mux.HandleFunc("/api/v1/libraries", h.handleCatalogLibraries)
+	mux.HandleFunc("/api/v1/artists", h.handleCatalogArtists)
+	mux.HandleFunc("/api/v1/artists/{artistId}", h.handleCatalogArtist)
+	mux.HandleFunc("/api/v1/album-groups", h.handleCatalogAlbumGroups)
+	mux.HandleFunc("/api/v1/album-groups/{albumGroupId}", h.handleCatalogAlbumGroup)
+	mux.HandleFunc("/api/v1/releases", h.handleCatalogReleases)
+	mux.HandleFunc("/api/v1/releases/{releaseId}", h.handleCatalogRelease)
+	mux.HandleFunc("/api/v1/tracks", h.handleCatalogTracks)
+	mux.HandleFunc("/api/v1/tracks/{trackId}", h.handleCatalogTrack)
+	mux.HandleFunc("/api/v1/tracks/{trackId}/files", h.handleCatalogTrackFiles)
+	mux.HandleFunc("/api/v1/files", h.handleCatalogFiles)
+	mux.HandleFunc("/api/v1/files/{fileId}", h.handleCatalogFile)
+	mux.HandleFunc("/api/v1/files/{fileId}/tags", h.handleCatalogFileTags)
+	mux.HandleFunc("/api/v1/genres", h.handleCatalogGenres)
+	mux.HandleFunc("/api/v1/search", h.handleCatalogSearch)
+	mux.HandleFunc("/api/v1/random/tracks", h.handleCatalogRandomTracks)
+
+	// Owner-only Admin APIs.
 	mux.HandleFunc("/api/v1/admin/overview", h.handleAdminOverview)
 	mux.HandleFunc("/api/v1/admin/libraries", h.handleAdminLibraries)
 	mux.HandleFunc("/api/v1/admin/libraries/{libraryId}/roots", h.handleAdminLibraryRoots)

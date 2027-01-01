@@ -1,7 +1,7 @@
 # API Contract
 
 **Document version:** 0.3  
-**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`. The specification is linted in CI. Native/browser authentication is implemented; the initial owner-only library/scan Admin endpoints are implemented in PR #6 pending CI/merge. Catalogue, playlist, artwork, and streaming operations remain specified but are not yet implemented.
+**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Original-audio streaming, artwork delivery, and playlists remain specified but are not yet implemented.
 
 ## 1. Contract ownership and compatibility
 
@@ -51,7 +51,7 @@ The API distinguishes three related concepts:
 
 A Release Track may have zero or more local Audio Files. Clients must choose a concrete file ID before playback. They must never infer a filesystem path from display metadata.
 
-The planned catalogue endpoints cover artists, album groups, releases, release-specific tracks, physical files, file tags, genres, search, and bounded random selection. Artist credits preserve ordered parts and join phrases. Multi-valued tag records preserve their order and original source tag names.
+The implemented read-only catalogue endpoints cover artists, album groups, releases, release-specific tracks, physical files, file tags, genres, search, and bounded random selection. Catalogue responses are scoped to libraries owned by or shared with the authenticated user. Artist credits preserve ordered parts and join phrases. Multi-valued tag records preserve their order and original source tag names.
 
 ## 4. Audio and artwork
 

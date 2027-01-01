@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, and the first owner-only Admin APIs are implemented or under final CI review. Catalogue/media APIs and the Admin web application remain next.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, and the authenticated read-only Catalogue API are implemented. Original-audio streaming, artwork, and playlists are the next server milestones.
 
 The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 
@@ -81,29 +81,31 @@ The product consists of one self-hosted server and four client experiences: Andr
 
 ### Catalogue and media
 
-- [ ] Implement paginated artists, album groups, releases, tracks/files, genres, and tag-detail endpoints.
-- [ ] Implement search, filters, stable sorting, and bounded random selection.
+- [x] Implement paginated artists, album groups, releases, tracks/files, genres, and tag-detail endpoints.
+- [x] Implement search, filters, stable sorting, and bounded random selection.
 - [ ] Implement authenticated original-audio streaming with HTTP Range and seeking support.
 - [ ] Implement authenticated artwork endpoints.
 - [ ] Implement playlist CRUD and ordered playlist items, preserving duplicates.
-- [ ] Add integration tests for authorization, pagination, filtering, streaming ranges, artwork, playlists, and migrations.
+- [x] Add integration tests for catalogue authorization, pagination, filtering, search, and bounded random selection.
+- [ ] Add integration tests for streaming ranges, artwork, playlists, and their migrations.
 
 ## Phase 5 — Admin panel MVP
 
-**Server-side Admin API:** implemented in PR #6; the remaining work in this phase is the browser application.
+**Server-side Admin API:** implemented in PR #6. The owner-only browser Admin application is implemented in `VlaK0r/music-web/apps/admin`; backup/restore operations and a few operational hardening checks remain.
 
 Proposed application: `admin` in the same `VlaK0r/music-web` workspace. It is a distinct owner-only application, not a hidden section of the music player.
 
 Admin is deliberately delivered before the music clients so the owner can operate and diagnose the server without relying on SSH or CLI commands.
 
-- [ ] Establish the shared Web workspace foundations: build tooling, design system, API client, secure browser authentication, routing, and accessibility primitives.
-- [ ] Implement an owner-only sign-in and separate administrative navigation.
-- [ ] Show server identity, version, readiness, and operational overview.
-- [ ] View and manage library roots with validation and explicit destructive-action confirmation.
-- [ ] Start/cancel scans and show live progress, history, and per-file errors.
-- [ ] View registered clients/devices and revoke sessions.
-- [ ] Show database migration/integrity state and provide safe backup/restore workflows.
-- [ ] Provide sanitized diagnostics without exposing credentials, tokens, or unnecessary absolute paths.
+- [x] Establish the shared Web workspace foundations: build tooling, API client, secure browser authentication, routing, and responsive application shell.
+- [x] Implement an owner-only sign-in and separate administrative navigation.
+- [x] Show server identity, version, readiness, and operational overview.
+- [x] View and manage library roots with validation and explicit destructive-action confirmation.
+- [x] Start/cancel scans and show live progress, history, and per-file errors.
+- [x] View registered clients/devices and revoke sessions.
+- [x] Show database migration/integrity state.
+- [ ] Implement safe backup/restore workflows with documented recovery testing.
+- [x] Provide sanitized diagnostics without exposing credentials, tokens, or unnecessary absolute paths.
 - [ ] Test that non-owner sessions cannot call administrative API operations, regardless of UI state.
 
 The shared Web workspace foundations may be reused by the later Web client, but Admin and Web remain separate applications with independent navigation and authorization.
