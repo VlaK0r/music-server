@@ -191,13 +191,13 @@ func TestAdminOperationsAreOwnerOnly(t *testing.T) {
 	body := `{"username":"listener","password":"ordinary listener password for tests","client_type":"native","platform":"android","device_name":"Listener"}`
 	loginRequest := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body))
 	loginRequest.RemoteAddr = "192.0.2.21:12345"
-	loginResponse := httptest.NewRecorder()
-	fixture.handler.ServeHTTP(loginResponse, loginRequest)
-	if loginResponse.Code != http.StatusOK {
-		t.Fatalf("non-owner login status=%d body=%s", loginResponse.Code, loginResponse.Body.String())
+	loginRecorder := httptest.NewRecorder()
+	fixture.handler.ServeHTTP(loginRecorder, loginRequest)
+	if loginRecorder.Code != http.StatusOK {
+		t.Fatalf("non-owner login status=%d body=%s", loginRecorder.Code, loginRecorder.Body.String())
 	}
 	var login loginResponse
-	if err := json.Unmarshal(loginResponse.Body.Bytes(), &login); err != nil {
+	if err := json.Unmarshal(loginRecorder.Body.Bytes(), &login); err != nil {
 		t.Fatal(err)
 	}
 	forbidden := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/admin/overview", login.AccessToken, nil)
