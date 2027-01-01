@@ -12,7 +12,7 @@ Operational endpoints:
 - `GET /readyz` — checks that the database is reachable.
 - `GET /v1/server` — server ID, application version, and API version.
 
-The catalogue, authentication, search, artwork, and audio-streaming HTTP endpoints are not implemented yet. Library initialization and scanning are currently invoked as one-shot CLI commands through the same image.
+The server currently exposes operational health/identity endpoints and authenticated native/browser session management. The initial owner-only Admin API (server overview, library roots, scan control/history/progress/errors, device-session revocation, and database checks) is being added. The music catalogue, playlists, artwork delivery, and audio streaming API are not implemented yet. Library initialization is still performed through the CLI.
 
 ## Requirements
 
