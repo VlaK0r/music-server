@@ -143,7 +143,7 @@ func (h *Handler) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, adminOverviewResponse{
 		Server: serverInfoResponse{
 			ServerID: h.serverID, ApplicationVersion: h.version, APIVersion: "v1",
-			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans"},
+			Capabilities: []string{"auth.sessions", "devices.sessions", "admin.library_scans", "admin.database_integrity_check"},
 		},
 		UptimeSeconds: int64(time.Since(h.startedAt).Seconds()),
 		Database:      adminOverviewDatabase{Ready: true, SchemaVersion: schemaVersion},
