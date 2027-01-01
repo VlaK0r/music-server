@@ -351,7 +351,7 @@ func (h *Handler) handleAdminLibraryRoot(w http.ResponseWriter, r *http.Request)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		methodNotAllowedMethods(w, http.MethodGet, http.MethodPatch, http.MethodDelete)
+		methodNotAllowedMethods(w, http.MethodPatch, http.MethodDelete)
 	}
 }
 
