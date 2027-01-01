@@ -107,7 +107,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if stateUpdated.Code != http.StatusOK { t.Fatalf("update playback state status=%d body=%s", stateUpdated.Code, stateUpdated.Body.String()) }
 
 	// A second login is a different device. It can discover and activate the same named queue.
-	_, secondLogin := performLogin(t, fixture.handler, "native", "android", "Second device")
+	_, secondLogin := performLogin(t, fixture.handler, "native", "android", "")
 	secondQueues := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queues", secondLogin.AccessToken, nil)
 	if secondQueues.Code != http.StatusOK { t.Fatalf("second device list status=%d body=%s", secondQueues.Code, secondQueues.Body.String()) }
 	if !containsQueueID(t, secondQueues.Body.Bytes(), queue.ID) { t.Fatal("named queue is not visible from the second device") }
