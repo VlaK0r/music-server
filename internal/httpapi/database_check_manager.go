@@ -190,7 +190,8 @@ func (m *databaseCheckManager) status(ctx context.Context) (databaseCheckStatusR
 		}
 		return response, err
 	}
-	if persisted != nil {
+	if persisted != nil && (response.LastResult == nil ||
+		persisted.CheckedAt.After(response.LastResult.CheckedAt)) {
 		response.LastResult = persisted
 	}
 	return response, nil
