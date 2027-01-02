@@ -78,7 +78,7 @@ Queue contents are user-owned server resources and are accessible from every aut
 - `GET /api/v1/queues` lists all automatic and manually named queues for the current user.
 - `POST /api/v1/queues` creates and activates a new automatic queue. The previous queue is retained and remains accessible.
 - `GET /api/v1/queues/{queueId}` and `GET /api/v1/queues/{queueId}/items` read queue metadata and paginated ordered occurrences.
-- `POST/PUT /api/v1/queues/{queueId}/items` insert or replace/reorder entries; `DELETE /api/v1/queues/{queueId}/items/{itemId}` removes one occurrence.
+- `POST /api/v1/queues/{queueId}/items` inserts a new occurrence using a client-generated stable `item_id`. `PUT` replaces the order/removes entries but every retained occurrence must include its existing `item_id`; new items must use `POST`. `DELETE /api/v1/queues/{queueId}/items/{itemId}` removes one occurrence and safely acknowledges a retry after the item is already gone.
 - `POST /api/v1/queue/save` manually names the active queue. It changes the same queue record; it does not create an immutable snapshot. The user supplies the name.
 - `PUT /api/v1/queue/activate` opens any accessible queue on the current device.
 - `PUT /api/v1/queue/state` stores this device's current item, playback position, transport state, shuffle, and repeat for the supplied `queue_id`, including a queue that is no longer active on this device. If another device removes the current occurrence, the server preserves this device's cursor until the client refreshes queue items and reconciles it using its previously stored linear/shuffle order; the corrected state is written with `expected_revision`.
