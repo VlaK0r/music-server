@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -257,4 +258,119 @@ func adminTestRequestWithHeaders(t *testing.T, handler http.Handler, method, pat
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response,request)
 	return response
+}
+
+
+func TestPlaybackQueueKeepsDeviceCursorWhenAnotherDeviceRemovesCurrentItem(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000021"
+		fileB = "60000000-0000-4000-8000-000000000022"
+		fileC = "60000000-0000-4000-8000-000000000023"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "cursor-a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "cursor-b.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileC, "cursor-c.mp3")
+
+	createBody, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"file_id": fileA}, {"file_id": fileB}, {"file_id": fileC},
+	}})
+	created := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createBody)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create queue status=%d body=%s", created.Code, created.Body.String())
+	}
+	var queue playbackQueueDTO
+	if err := json.Unmarshal(created.Body.Bytes(), &queue); err != nil {
+		t.Fatal(err)
+	}
+
+	firstCurrentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if firstCurrentResponse.Code != http.StatusOK {
+		t.Fatalf("first device current queue status=%d body=%s", firstCurrentResponse.Code, firstCurrentResponse.Body.String())
+	}
+	var firstCurrent currentQueueResponse
+	if err := json.Unmarshal(firstCurrentResponse.Body.Bytes(), &firstCurrent); err != nil {
+		t.Fatal(err)
+	}
+	if firstCurrent.PlaybackState.CurrentItemID == nil {
+		t.Fatal("first device has no initial current item")
+	}
+	removedItemID := *firstCurrent.PlaybackState.CurrentItemID
+
+	_, secondLogin := performLogin(t, fixture.handler, "native", "android", "")
+	secondInitial := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", secondLogin.AccessToken, nil)
+	if secondInitial.Code != http.StatusOK {
+		t.Fatalf("second device current queue status=%d body=%s", secondInitial.Code, secondInitial.Body.String())
+	}
+	activateBody, _ := json.Marshal(map[string]string{"queue_id": queue.ID})
+	activated := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/activate", secondLogin.AccessToken, activateBody)
+	if activated.Code != http.StatusOK {
+		t.Fatalf("second device activate status=%d body=%s", activated.Code, activated.Body.String())
+	}
+
+	// Device two removes the occurrence that device one's cursor still references.
+	removePath := "/api/v1/queues/" + queue.ID + "/items/" + removedItemID
+	removed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodDelete, removePath,
+		secondLogin.AccessToken, nil, map[string]string{
+			"If-Match": "\"" + strconv.FormatInt(queue.Revision, 10) + "\"",
+		})
+	if removed.Code != http.StatusNoContent {
+		t.Fatalf("remote remove status=%d body=%s", removed.Code, removed.Body.String())
+	}
+
+	// The server must not silently overwrite a different device's saved cursor.
+	staleCurrentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if staleCurrentResponse.Code != http.StatusOK {
+		t.Fatalf("first device reload status=%d body=%s", staleCurrentResponse.Code, staleCurrentResponse.Body.String())
+	}
+	if err := json.Unmarshal(staleCurrentResponse.Body.Bytes(), &firstCurrent); err != nil {
+		t.Fatal(err)
+	}
+	if firstCurrent.PlaybackState.CurrentItemID == nil || *firstCurrent.PlaybackState.CurrentItemID != removedItemID {
+		t.Fatalf("server unexpectedly rewrote the first device cursor: %+v", firstCurrent.PlaybackState)
+	}
+
+	itemsResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
+	if itemsResponse.Code != http.StatusOK {
+		t.Fatalf("refreshed queue items status=%d body=%s", itemsResponse.Code, itemsResponse.Body.String())
+	}
+	var page struct {
+		Items []playbackQueueItemDTO `json:"items"`
+	}
+	if err := json.Unmarshal(itemsResponse.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	var successor *playbackQueueItemDTO
+	for i := range page.Items {
+		if page.Items[i].ID != removedItemID {
+			successor = &page.Items[i]
+			break
+		}
+	}
+	if successor == nil {
+		t.Fatal("queue has no surviving occurrence for cursor recovery")
+	}
+
+	// The client can reconcile locally and persist a valid occurrence against
+	// its own state revision, without changing another device's cursor.
+	stateBody, _ := json.Marshal(map[string]any{
+		"current_item_id": successor.ID,
+		"position_ms": 0,
+		"playback_status": "paused",
+		"shuffle_enabled": firstCurrent.PlaybackState.ShuffleEnabled,
+		"repeat_mode": firstCurrent.PlaybackState.RepeatMode,
+		"expected_revision": firstCurrent.PlaybackState.Revision,
+	})
+	reconciled := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, stateBody)
+	if reconciled.Code != http.StatusOK {
+		t.Fatalf("cursor reconciliation status=%d body=%s", reconciled.Code, reconciled.Body.String())
+	}
+	var reconciledState devicePlaybackStateDTO
+	if err := json.Unmarshal(reconciled.Body.Bytes(), &reconciledState); err != nil {
+		t.Fatal(err)
+	}
+	if reconciledState.CurrentItemID == nil || *reconciledState.CurrentItemID != successor.ID || reconciledState.PositionMS != 0 {
+		t.Fatalf("device cursor was not reconciled: %+v", reconciledState)
+	}
 }
