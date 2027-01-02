@@ -953,6 +953,33 @@ paths:
         '409':
           description: Queue is still active on one or more devices.
 
+  /queues/{queueId}/state:
+    parameters:
+      - $ref: '#/components/parameters/QueueId'
+    get:
+      tags: [Playback Queues]
+      operationId: getDevicePlaybackQueueState
+      summary: Read this device's playback state for a queue
+      description: |
+        Returns playback position, current occurrence, transport status, shuffle,
+        and repeat for this authenticated device and the specified queue. It may
+        initialize a default state row if this device has not opened the queue
+        before, but it never changes the device's active-queue pointer.
+      security:
+        - bearerAuth: []
+        - webSession: []
+      responses:
+        '200':
+          description: Per-device playback state for the requested queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePlaybackState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /queues/{queueId}/items:
     parameters:
       - $ref: '#/components/parameters/QueueId'
