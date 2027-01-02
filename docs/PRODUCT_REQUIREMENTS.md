@@ -66,8 +66,9 @@ The data model must distinguish a local audio file from the MusicBrainz entities
 - Allow a user to save the current queue manually with a name they enter.
 - A named queue is the same mutable queue, not a frozen copy: adding, reordering, deleting, and consuming entries updates it.
 - Preserve explicit order and duplicate occurrences; each occurrence has its own stable queue-item ID.
-- Remove completed or explicitly advanced entries through the queue-consume operation.
-- Keep the current item, playback position, playing/paused state, shuffle, and repeat settings per device and per queue, restoring that state when the device reopens the queue. One device must not unexpectedly control another device's playback.
+- With repeat off, remove naturally completed entries through queue-consume; an explicit Next also consumes the current occurrence regardless of repeat mode. With repeat one, natural completion restarts the same occurrence without consuming it. With repeat all, natural completion advances through this device's linear or shuffled order and wraps to its first surviving occurrence without changing shared queue contents.
+- Keep the current item, playback position, playing/paused state, shuffle, and repeat settings per device and per queue, restoring that state when the device reopens the queue. Repeat behavior and cursor movement are device-local; one device must not unexpectedly control another device's playback.
+- If another device removes this device's current occurrence, the stored cursor may temporarily reference a missing item. On refresh, the client reconciles against its previous local order (including its persisted shuffle order), selects the next surviving occurrence, wraps only for repeat all, resets position, and persists the corrected cursor with the expected device-state revision. If no successor exists, clear the current item and pause; never submit a stale item ID.
 - Use queue revisions to reject stale edits from another device instead of silently overwriting changes.
 - Keep a local Room copy and pending changes on Android so playback and queue editing remain available during network outages; synchronize when connectivity returns.
 
