@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, and the authenticated read-only Catalogue API are implemented. Authenticated original-audio streaming with HTTP byte ranges and protected artwork delivery are implemented in PR #9. The next server milestone is shared mutable playback queues, with per-device playback state and cross-device queue access.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, authenticated catalogue/media APIs, and shared mutable playback queues are implemented on their respective feature branches/PRs. Playback queues are implemented in PR #11 with cross-device queue contents and per-device playback state; the PR is awaiting final CI after documentation alignment. No queue feature has been deployed to the Raspberry Pi.
 
 The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 
@@ -83,11 +83,11 @@ The product consists of one self-hosted server and four client experiences: Andr
 
 - [x] Implement paginated artists, album groups, releases, tracks/files, genres, and tag-detail endpoints.
 - [x] Implement search, filters, stable sorting, and bounded random selection.
-- [ ] Implement authenticated original-audio streaming with HTTP Range and seeking support.
-- [ ] Implement authenticated artwork endpoints.
-- [ ] Implement shared mutable playback queues: automatic queue retention, manual names, ordered occurrences, cross-device access, and per-device playback state.
+- [x] Implement authenticated original-audio streaming with HTTP Range and seeking support (PR #9).
+- [x] Implement authenticated artwork endpoints (PR #9).
+- [x] Implement shared mutable playback queues: automatic queue retention, user-supplied names, ordered occurrences, cross-device access, and per-device playback state (PR #11; awaiting final CI after docs alignment).
 - [x] Add integration tests for catalogue authorization, pagination, filtering, search, and bounded random selection.
-- [ ] Add integration tests for streaming ranges, artwork, queue order/revisions, cross-device access, and their migrations.
+- [x] Add integration tests for streaming ranges, artwork, queue order/revisions, cross-device access, and their migrations (PRs #9 and #11).
 
 ## Phase 5 — Admin panel MVP
 
