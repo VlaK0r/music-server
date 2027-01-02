@@ -320,6 +320,13 @@ func TestPlaybackQueueKeepsDeviceCursorWhenAnotherDeviceRemovesCurrentItem(t *te
 	if removed.Code != http.StatusNoContent {
 		t.Fatalf("remote remove status=%d body=%s", removed.Code, removed.Body.String())
 	}
+	replayedRemove := adminTestRequestWithHeaders(t, fixture.handler, http.MethodDelete, removePath,
+		secondLogin.AccessToken, nil, map[string]string{
+			"If-Match": "\"" + strconv.FormatInt(queue.Revision, 10) + "\"",
+		})
+	if replayedRemove.Code != http.StatusNoContent {
+		t.Fatalf("idempotent remote remove retry status=%d body=%s", replayedRemove.Code, replayedRemove.Body.String())
+	}
 
 	// The server must not silently overwrite a different device's saved cursor.
 	staleCurrentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
@@ -484,4 +491,84 @@ func TestPlaybackQueueConsumeRetryIsIdempotentAfterSwitchingQueues(t *testing.T)
 	if changed.Code != http.StatusConflict {
 		t.Fatalf("consume ID reused with a different successor status=%d body=%s", changed.Code, changed.Body.String())
 	}
+}
+
+
+func TestPlaybackQueueReplaceRequiresStableOccurrenceIDs(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000041"
+		fileB = "60000000-0000-4000-8000-000000000042"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "replace-a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "replace-b.mp3")
+
+	createBody, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"file_id": fileA}, {"file_id": fileB},
+	}})
+	created := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createBody)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create queue status=%d body=%s", created.Code, created.Body.String())
+	}
+	var queue playbackQueueDTO
+	if err := json.Unmarshal(created.Body.Bytes(), &queue); err != nil {
+		t.Fatal(err)
+	}
+
+	missingIDsBody, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"file_id": fileB}, {"file_id": fileA},
+	}})
+	missingIDs := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPut,
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, missingIDsBody,
+		map[string]string{"If-Match": "\"" + strconv.FormatInt(queue.Revision, 10) + "\""})
+	if missingIDs.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("replace without stable occurrence IDs status=%d body=%s", missingIDs.Code, missingIDs.Body.String())
+	}
+
+	itemsResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
+	var page struct {
+		Items []playbackQueueItemDTO `json:"items"`
+	}
+	if err := json.Unmarshal(itemsResponse.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 || page.Items[0].File.ID != fileA || page.Items[1].File.ID != fileB {
+		t.Fatalf("invalid PUT unexpectedly changed queue: %+v", page.Items)
+	}
+
+	// A pure reorder preserves each stable occurrence ID and changes only order.
+	reorderBody, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"item_id": page.Items[1].ID, "file_id": fileB},
+		{"item_id": page.Items[0].ID, "file_id": fileA},
+	}})
+	reordered := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPut,
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, reorderBody,
+		map[string]string{"If-Match": "\"" + strconv.FormatInt(queue.Revision, 10) + "\""})
+	if reordered.Code != http.StatusOK {
+		t.Fatalf("reorder queue status=%d body=%s", reordered.Code, reordered.Body.String())
+	}
+
+	orderedResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
+	if err := json.Unmarshal(orderedResponse.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 || page.Items[0].ID != reorderIDFromJSON(t, reorderBody, 0) ||
+		page.Items[0].File.ID != fileB || page.Items[1].ID != reorderIDFromJSON(t, reorderBody, 1) ||
+		page.Items[1].File.ID != fileA {
+		t.Fatalf("reorder did not preserve occurrence IDs: %+v", page.Items)
+	}
+}
+
+func reorderIDFromJSON(t *testing.T, payload []byte, index int) string {
+	t.Helper()
+	var body struct {
+		Items []struct {
+			ItemID string `json:"item_id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil { t.Fatal(err) }
+	if index < 0 || index >= len(body.Items) { t.Fatalf("reorder index %d out of range", index) }
+	return body.Items[index].ItemID
 }
