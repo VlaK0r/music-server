@@ -462,6 +462,49 @@ func (h *Handler) handleCurrentQueue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, currentQueueResponse{Queue: queue, PlaybackState: state})
 }
 
+func (h *Handler) handlePlaybackQueueState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	session, ok := h.queueReadSession(w, r)
+	if !ok {
+		return
+	}
+	queueID := strings.TrimSpace(r.PathValue("queueId"))
+	if queueID == "" {
+		writeAPIError(w, 422, "validation_error", "queue_id is required.")
+		return
+	}
+	if _, err := h.loadPlaybackQueue(r.Context(), queueID, session.UserID); err != nil {
+		writeQueueError(w, err, "The target queue could not be loaded.")
+		return
+	}
+
+	// State is device-scoped. Initialize a default row when this device has
+	// never opened the queue, without changing its active-queue pointer.
+	tx, err := h.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	if err := ensureDeviceQueueStateTx(r.Context(), tx, session.DeviceID.String, queueID); err != nil {
+		tx.Rollback()
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String, queueID)
+	if err != nil {
+		writeQueueError(w, err, "Playback state could not be loaded.")
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
 func (h *Handler) handlePlaybackQueues(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet: h.handleListPlaybackQueues(w, r)
