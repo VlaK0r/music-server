@@ -75,6 +75,7 @@ type queueSaveRequest struct { Name string `json:"name"` }
 type queueRenameRequest struct { Name string `json:"name"` }
 type queueItemsReplaceRequest struct { Items []queueItemInput `json:"items"` }
 type queueItemCreateRequest struct {
+	ItemID string `json:"item_id"`
 	FileID string `json:"file_id"`
 	Position *int `json:"position"`
 }
@@ -87,7 +88,10 @@ type queueStateUpdateRequest struct {
 	RepeatMode string `json:"repeat_mode"`
 	ExpectedRevision int64 `json:"expected_revision"`
 }
-type queueConsumeRequest struct { ItemID string `json:"item_id"` }
+type queueConsumeRequest struct {
+	ItemID string `json:"item_id"`
+	NextItemID string `json:"next_item_id"`
+}
 
 func (h *Handler) queueReadSession(w http.ResponseWriter, r *http.Request) (authenticatedSession, bool) {
 	if r.Method != http.MethodGet {
@@ -684,57 +688,177 @@ func stageQueuePositions(ctx context.Context, tx *sql.Tx, queueID string, ids []
 }
 
 func (h *Handler) handleAddPlaybackQueueItem(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueWriteSession(w, r, http.MethodPost); if !ok { return }
-	expected, ok := queueExpectedRevision(w, r); if !ok { return }
+	session, ok := h.queueWriteSession(w, r, http.MethodPost)
+	if !ok {
+		return
+	}
+	expected, ok := queueExpectedRevision(w, r)
+	if !ok {
+		return
+	}
 	var input queueItemCreateRequest
-	if !decodeQueueJSON(w, r, &input) { return }
+	if !decodeQueueJSON(w, r, &input) {
+		return
+	}
+	input.ItemID = strings.TrimSpace(input.ItemID)
 	input.FileID = strings.TrimSpace(input.FileID)
-	if input.FileID == "" { writeAPIError(w, 422, "validation_error", "file_id is required."); return }
+	if input.ItemID == "" || len(input.ItemID) > 128 {
+		writeAPIError(w, 422, "validation_error", "item_id must be a client-generated stable identifier of at most 128 characters.")
+		return
+	}
+	if input.FileID == "" {
+		writeAPIError(w, 422, "validation_error", "file_id is required.")
+		return
+	}
+	requestedPosition := -1
+	if input.Position != nil {
+		requestedPosition = *input.Position
+	}
 	queueID := r.PathValue("queueId")
 	tx, err := h.db.BeginTx(r.Context(), nil)
-	if err != nil { writeQueueError(w, err, "The queue item could not be added."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue item could not be added.")
+		return
+	}
 	defer tx.Rollback()
+
+	// Check queue ownership before looking up the idempotency receipt. A receipt
+	// survives item removal, but must never disclose another owner's operation.
+	var currentRevision int64
+	if err := tx.QueryRowContext(r.Context(),
+		"SELECT revision FROM playback_queues WHERE id=? AND owner_user_id=?",
+		queueID, session.UserID,
+	).Scan(&currentRevision); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeQueueError(w, errQueueNotFound, "The playback queue was not found.")
+		} else {
+			writeQueueError(w, err, "The playback queue could not be loaded.")
+		}
+		return
+	}
+
+	// The receipt is retained even after the queue occurrence is consumed or
+	// removed. Retrying an accepted offline operation therefore cannot resurrect
+	// the item or create a duplicate.
+	var priorQueueID, priorFileID string
+	var priorPosition int
+	err = tx.QueryRowContext(r.Context(), `
+		SELECT queue_id,audio_file_id,requested_position
+		FROM playback_queue_item_mutations WHERE item_id=?
+	`, input.ItemID).Scan(&priorQueueID, &priorFileID, &priorPosition)
+	if err == nil {
+		if priorQueueID != queueID || priorFileID != input.FileID || priorPosition != requestedPosition {
+			writeAPIError(w, http.StatusConflict, "idempotency_key_reused", "item_id was already used for a different queue-add operation.")
+			return
+		}
+		_ = tx.Rollback()
+		queue, loadErr := h.loadPlaybackQueue(r.Context(), queueID, session.UserID)
+		if loadErr != nil {
+			writeQueueError(w, loadErr, "The queue could not be loaded after the repeated add.")
+			return
+		}
+		setQueueETag(w, queue.Revision)
+		item, loadErr := h.loadQueueItem(r.Context(), queueID, input.ItemID, session.UserID)
+		if errors.Is(loadErr, sql.ErrNoRows) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if loadErr != nil {
+			writeQueueError(w, loadErr, "The previously added queue item could not be loaded.")
+			return
+		}
+		writeJSON(w, http.StatusOK, item)
+		return
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		writeQueueError(w, err, "The queue-add operation could not be checked.")
+		return
+	}
+
 	newRevision, err := queueRevisionTx(r.Context(), tx, queueID, session.UserID, expected)
-	if err != nil { writeQueueError(w, err, "The queue changed before the item could be added."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue changed before the item could be added.")
+		return
+	}
 	if err := validateQueueFiles(r.Context(), tx, []string{input.FileID}, session.UserID); err != nil {
-		writeQueueError(w, err, "The selected file is not available."); return
+		writeQueueError(w, err, "The selected file is not available.")
+		return
 	}
 	var count int
 	if err := tx.QueryRowContext(r.Context(),
 		"SELECT COUNT(*) FROM playback_queue_items WHERE queue_id=?", queueID).Scan(&count); err != nil {
-		writeQueueError(w, err, "The queue could not be updated."); return
+		writeQueueError(w, err, "The queue could not be updated.")
+		return
 	}
-	if count >= maxQueueItems { writeAPIError(w, 422, "queue_too_large", "A queue may contain at most 10000 items."); return }
+	if count >= maxQueueItems {
+		writeAPIError(w, 422, "queue_too_large", "A queue may contain at most 10000 items.")
+		return
+	}
 	position := count
-	if input.Position != nil { position = *input.Position }
-	if position < 0 || position > count { writeAPIError(w, 422, "invalid_position", "position must be between zero and the current item count."); return }
+	if input.Position != nil {
+		position = *input.Position
+	}
+	if position < 0 || position > count {
+		writeAPIError(w, 422, "invalid_position", "position must be between zero and the current item count.")
+		return
+	}
 	ids, err := readQueueItemIDs(r.Context(), tx, queueID)
-	if err != nil { writeQueueError(w, err, "The queue could not be reordered."); return }
-	itemID, err := database.NewID()
-	if err != nil { writeQueueError(w, err, "A queue item could not be created."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be reordered.")
+		return
+	}
+	var occupied int
+	if err := tx.QueryRowContext(r.Context(),
+		"SELECT EXISTS(SELECT 1 FROM playback_queue_items WHERE id=?)", input.ItemID).Scan(&occupied); err != nil {
+		writeQueueError(w, err, "The queue-item identifier could not be checked.")
+		return
+	}
+	if occupied != 0 {
+		writeAPIError(w, http.StatusConflict, "item_id_conflict", "item_id already identifies a different queue occurrence.")
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), `
+		INSERT INTO playback_queue_item_mutations(item_id,owner_user_id,queue_id,audio_file_id,requested_position)
+		VALUES(?,?,?,?,?)
+	`, input.ItemID, session.UserID, queueID, input.FileID, requestedPosition); err != nil {
+		writeQueueError(w, err, "The queue-add operation could not be recorded.")
+		return
+	}
 	if len(ids) > 0 {
 		if _, err := tx.ExecContext(r.Context(),
 			"UPDATE playback_queue_items SET position=position+? WHERE queue_id=?", queuePositionStage, queueID); err != nil {
-			writeQueueError(w, err, "The queue could not be reordered."); return
+			writeQueueError(w, err, "The queue could not be reordered.")
+			return
 		}
 	}
 	for oldIndex, id := range ids {
 		newPosition := oldIndex
-		if oldIndex >= position { newPosition++ }
+		if oldIndex >= position {
+			newPosition++
+		}
 		if _, err := tx.ExecContext(r.Context(),
 			"UPDATE playback_queue_items SET position=? WHERE id=? AND queue_id=?", newPosition, id, queueID); err != nil {
-			writeQueueError(w, err, "The queue could not be reordered."); return
+			writeQueueError(w, err, "The queue could not be reordered.")
+			return
 		}
 	}
 	if _, err := tx.ExecContext(r.Context(), `
 		INSERT INTO playback_queue_items(id,queue_id,audio_file_id,position) VALUES(?,?,?,?)
-	`, itemID, queueID, input.FileID, position); err != nil {
-		writeQueueError(w, err, "The queue item could not be added."); return
+	`, input.ItemID, queueID, input.FileID, position); err != nil {
+		writeQueueError(w, err, "The queue item could not be added.")
+		return
 	}
-	if err := tx.Commit(); err != nil { writeQueueError(w, err, "The queue item could not be saved."); return }
-	item, err := h.loadQueueItem(r.Context(), queueID, itemID, session.UserID)
-	if err != nil { writeQueueError(w, err, "The queue item could not be loaded."); return }
-	setQueueETag(w, newRevision); writeJSON(w, http.StatusCreated, item)
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The queue item could not be saved.")
+		return
+	}
+	item, err := h.loadQueueItem(r.Context(), queueID, input.ItemID, session.UserID)
+	if err != nil {
+		writeQueueError(w, err, "The queue item could not be loaded.")
+		return
+	}
+	setQueueETag(w, newRevision)
+	writeJSON(w, http.StatusCreated, item)
 }
 
 func (h *Handler) loadQueueItem(ctx context.Context, queueID, itemID, userID string) (playbackQueueItemDTO, error) {
@@ -1044,7 +1168,9 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 	if !decodeQueueJSON(w, r, &input) {
 		return
 	}
-	if strings.TrimSpace(input.ItemID) == "" {
+	input.ItemID = strings.TrimSpace(input.ItemID)
+	input.NextItemID = strings.TrimSpace(input.NextItemID)
+	if input.ItemID == "" {
 		writeAPIError(w, 422, "validation_error", "item_id is required.")
 		return
 	}
@@ -1060,6 +1186,10 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String, queueID)
 	if err != nil {
 		writeQueueError(w, err, "Playback state could not be loaded.")
+		return
+	}
+	if state.ShuffleEnabled && input.NextItemID == "" {
+		writeAPIError(w, 422, "next_item_required", "When shuffle is enabled, next_item_id must identify the next occurrence selected by this device.")
 		return
 	}
 	tx, err := h.db.BeginTx(r.Context(), nil)
@@ -1090,7 +1220,20 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		return
 	}
 	nextItemID := ""
-	if index+1 < len(ids) {
+	if input.NextItemID != "" {
+		found := false
+		for _, id := range ids {
+			if id == input.NextItemID && id != input.ItemID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeAPIError(w, 422, "invalid_next_item", "next_item_id must identify another occurrence that is still in the active queue.")
+			return
+		}
+		nextItemID = input.NextItemID
+	} else if index+1 < len(ids) {
 		nextItemID = ids[index+1]
 	}
 	if _, err := tx.ExecContext(r.Context(),
