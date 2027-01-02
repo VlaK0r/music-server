@@ -1,7 +1,7 @@
 # API Contract
 
 **Document version:** 0.3  
-**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. The shared mutable playback-queue contract is defined below; implementation is in this feature branch and is awaiting CI verification.
+**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. The shared mutable playback-queue API is implemented on feature branch `feat/shared-playback-queues` in PR #11. Its Go CI passed for implementation commit `b617953`; final documentation alignment is being checked in the open PR. The feature is not merged or deployed.
 
 ## 1. Contract ownership and compatibility
 
