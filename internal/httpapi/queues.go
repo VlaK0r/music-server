@@ -1247,12 +1247,16 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 	defer tx.Rollback()
 	// A consume retry may arrive after the queue changed or this device opened
 	// another queue. Check the durable receipt before applying the old ETag.
-	var requestedNextItemID string
+	var receiptOwnerID, receiptQueueID, requestedNextItemID string
 	receiptErr := tx.QueryRowContext(r.Context(),
-		"SELECT requested_next_item_id FROM playback_queue_item_consumptions WHERE item_id=? AND owner_user_id=? AND queue_id=?",
-		input.ItemID, session.UserID, state.QueueID,
-	).Scan(&requestedNextItemID)
+		"SELECT owner_user_id,queue_id,requested_next_item_id FROM playback_queue_item_consumptions WHERE item_id=?",
+		input.ItemID,
+	).Scan(&receiptOwnerID, &receiptQueueID, &requestedNextItemID)
 	if receiptErr == nil {
+		if receiptOwnerID != session.UserID || receiptQueueID != state.QueueID {
+			writeAPIError(w, http.StatusConflict, "consume_id_reused", "This queue occurrence ID was already used by a different consume operation.")
+			return
+		}
 		if requestedNextItemID != input.NextItemID {
 			writeAPIError(w, http.StatusConflict, "consume_id_reused", "This queue occurrence was already consumed with a different next_item_id.")
 			return
