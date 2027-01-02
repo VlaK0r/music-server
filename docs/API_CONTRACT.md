@@ -1,7 +1,7 @@
 # API Contract
 
 **Document version:** 0.3  
-**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. Playlists remain specified but are not yet implemented.
+**Status:** OpenAPI 3.1 contract in `api/openapi.yaml`, linted in CI. Native/browser authentication and the owner-only Admin APIs are implemented. The authenticated read-only Catalogue API (artists, album groups, releases, tracks, files, tags, genres, search, and bounded random tracks) is implemented in PR #8. Authenticated original-audio streaming with HTTP byte ranges and cached artwork delivery are implemented in PR #9. The shared mutable playback-queue API is implemented on feature branch `feat/shared-playback-queues` in PR #11. Its Go CI passed for implementation commit `b617953`; final documentation alignment is being checked in the open PR. The feature is not merged or deployed.
 
 ## 1. Contract ownership and compatibility
 
@@ -70,14 +70,26 @@ Streaming supports HTTP byte ranges:
 
 These endpoints are implemented and covered by integration tests for byte ranges, HEAD, access control, and symlink/path confinement. Original audio is streamed without transcoding in the MVP.
 
-## 5. Playlists
+## 5. Shared playback queues
 
-- `GET /api/v1/playlists`, `POST /api/v1/playlists`.
-- `GET /api/v1/playlists/{playlistId}`, `PATCH /api/v1/playlists/{playlistId}`, `DELETE /api/v1/playlists/{playlistId}`.
-- `GET/POST/PUT /api/v1/playlists/{playlistId}/items`.
-- `DELETE /api/v1/playlists/{playlistId}/items/{itemId}`.
+Queue contents are user-owned server resources and are accessible from every authenticated device. The playback cursor and transport state are kept separately for each registered device and each queue it has opened, so switching away and back restores that device's saved position.
 
-Playlist item identity is separate from file identity. Duplicate occurrences of the same file are allowed and order is significant. The server stores playlists; queue and playback position remain device-local for the MVP.
+- `GET /api/v1/queue` returns the active queue and playback state for the current device. It creates an empty automatic queue on first use.
+- `GET /api/v1/queues` lists all automatic and manually named queues for the current user.
+- `POST /api/v1/queues` creates and activates a new automatic queue. The previous queue is retained and remains accessible.
+- `GET /api/v1/queues/{queueId}` and `GET /api/v1/queues/{queueId}/items` read queue metadata and paginated ordered occurrences. `GET /api/v1/queues/{queueId}/state` reads this device's playback state for that queue without activating it, allowing outbox conflict recovery after switching queues.
+- `POST /api/v1/queues/{queueId}/items` inserts a new occurrence using a client-generated stable `item_id`. `PUT` replaces the order/removes entries but every retained occurrence must include its existing `item_id`; new items must use `POST`. `DELETE /api/v1/queues/{queueId}/items/{itemId}` removes one occurrence and safely acknowledges a retry after the item is already gone.
+- `POST /api/v1/queue/save` requires `queue_id` and manually names that queue, whether or not it is active on this device. It changes the same queue record; it does not create an immutable snapshot. The user supplies the name. Repeating the same queue/name request safely acknowledges a lost response.
+- `PUT /api/v1/queue/activate` opens any accessible queue on the current device.
+- `PUT /api/v1/queue/state` stores this device's current item, playback position, transport state, shuffle, and repeat for the supplied `queue_id`, including a queue that is no longer active on this device. If another device removes the current occurrence, the server preserves this device's cursor until the client refreshes queue items and reconciles it using its previously stored linear/shuffle order; the corrected state is written with `expected_revision`.
+- `POST /api/v1/queue/consume` also requires `queue_id`, so an offline outbox can consume an occurrence from a queue after the user has switched elsewhere. A durable receipt makes the operation idempotent: retrying the same `queue_id`, `item_id`, and `next_item_id` returns the latest state for that queue even with the original stale ETag; changing `next_item_id` on a replay returns `409`.
+- With repeat off, natural completion uses queue-consume. Natural completion under repeat one restarts the same occurrence, and under repeat all advances/wraps through the device-local order without mutating shared queue contents. An explicit Next always consumes the current occurrence, independent of repeat mode. Repeat mode is device-local.
+
+Each queue occurrence has its own stable ID, so the same audio file may appear more than once. For `POST /api/v1/queues/{queueId}/items`, the client generates and persists `item_id` before sending the request, then reuses that ID unchanged for every retry. The server stores a durable receipt, so a response-lost retry cannot add a second copy or resurrect an occurrence that has since been removed. Reusing an ID with a different queue, file, or insertion position returns `409 Conflict`; a replay returns `200` while the item remains present or `204` if it was already removed.
+
+Queue mutations use the current queue ETag in `If-Match`; stale new edits return `409 Conflict`. An acknowledged idempotent retry is recognized before checking the old ETag. Device playback-state updates use a separate `expected_revision`, preventing a position update on one device from overwriting another device's state. On a conflict, clients read the state revision for the target queue with `GET /api/v1/queues/{queueId}/state`; this endpoint never changes the active queue pointer. When shuffle is enabled and another occurrence remains after a consume, the device chooses the next occurrence from its own shuffle order and sends it as `next_item_id`; the server validates that selection against the specified queue rather than imposing linear queue order. Consuming the final occurrence needs no successor ID. Repeat-one/repeat-all natural completion does not call consume: clients update only their own playback state, leaving the shared queue untouched.
+
+The Android client keeps a Room copy as its immediate local playback state and persists stable item IDs with pending queue-add operations. It retries synchronization after network recovery and reconciles the shared queue after a successful retry. Server queue data is the cross-device shared version. Switching the active queue changes only the current device's pointer; it never destroys the previous queue. Deleting a queue is refused while any device still has it active.
 
 ## 6. Admin and library operations
 
@@ -114,6 +126,6 @@ Do not assume native-client bearer-token handling is automatically safe for brow
 ## 9. Contract validation and implementation policy
 
 - CI lints `api/openapi.yaml` on every pull request.
-- Server integration tests must validate response codes, schemas, authorization, pagination, byte ranges, playlist order, and scan event behavior against the contract.
+- Server integration tests must validate response codes, schemas, authorization, pagination, byte ranges, queue order and duplicate occurrences, and scan event behavior against the contract.
 - Generated or handwritten client API bindings must consume the same source contract.
 - Endpoints specified here are planned until implemented and tested; documentation must clearly distinguish specification from deployed functionality.

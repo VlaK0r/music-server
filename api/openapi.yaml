@@ -6,7 +6,7 @@ info:
   description: |
     Draft contract for the self-hosted Music service. The server is the
     source of truth for the catalogue, libraries, accounts, authorization,
-    artwork, and server-side playlists.
+    artwork, shared playback-queue contents, and per-device playback state.
 
     All identifiers are opaque server-generated UUIDs. Clients must not
     access the SQLite database, artwork cache, or music filesystem directly.
@@ -32,8 +32,8 @@ tags:
     description: Catalogue search, filters, and bounded random selection.
   - name: Media
     description: Original audio streaming and artwork retrieval.
-  - name: Playlists
-    description: User-owned playlists and ordered playlist items.
+  - name: Playback Queues
+    description: Shared mutable user queues and per-device playback state.
   - name: Admin
     description: Owner-only server and operational administration.
   - name: Library Operations
@@ -815,171 +815,52 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /playlists:
+  /queue:
     get:
-      tags: [Playlists]
-      operationId: listPlaylists
-      summary: List playlists owned by the current user
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: User playlists.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlaylistPage'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-    post:
-      tags: [Playlists]
-      operationId: createPlaylist
-      summary: Create a playlist
-      description: Browser clients must send X-CSRF-Token.
-      security:
-        - bearerAuth: []
-        - webSession: []
-          csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PlaylistCreate'
-      responses:
-        '201':
-          description: Playlist created.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Playlist'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-
-  /playlists/{playlistId}:
-    parameters:
-      - $ref: '#/components/parameters/PlaylistId'
-    get:
-      tags: [Playlists]
-      operationId: getPlaylist
-      summary: Get a playlist and its ordered items
-      responses:
-        '200':
-          description: Playlist details.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlaylistDetail'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    patch:
-      tags: [Playlists]
-      operationId: updatePlaylist
-      summary: Update playlist name or description
-      description: Browser clients must send X-CSRF-Token.
-      security:
-        - bearerAuth: []
-        - webSession: []
-          csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PlaylistUpdate'
-      responses:
-        '200':
-          description: Updated playlist.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Playlist'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-    delete:
-      tags: [Playlists]
-      operationId: deletePlaylist
-      summary: Delete a playlist
-      description: Browser clients must send X-CSRF-Token.
-      security:
-        - bearerAuth: []
-        - webSession: []
-          csrfToken: []
-      responses:
-        '204':
-          description: Playlist deleted.
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /playlists/{playlistId}/items:
-    parameters:
-      - $ref: '#/components/parameters/PlaylistId'
-    get:
-      tags: [Playlists]
-      operationId: listPlaylistItems
-      summary: Get ordered playlist items
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: Ordered playlist items; repeated files are allowed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlaylistItemPage'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    post:
-      tags: [Playlists]
-      operationId: addPlaylistItem
-      summary: Append or insert a file in a playlist
-      description: Duplicate entries are allowed. Browser clients must send X-CSRF-Token.
-      security:
-        - bearerAuth: []
-        - webSession: []
-          csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PlaylistItemCreate'
-      responses:
-        '201':
-          description: Playlist item created.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlaylistItem'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-    put:
-      tags: [Playlists]
-      operationId: replacePlaylistItems
-      summary: Replace the ordered playlist contents
+      tags: [Playback Queues]
+      operationId: getCurrentPlaybackQueue
+      summary: Get the active queue and playback state for this device
       description: |
-        Replaces the complete item sequence in one transaction. Duplicate
-        file IDs are allowed; each occurrence receives its own playlist-item ID.
+        The active queue contents are shared server data. Playback position,
+        current item, shuffle, repeat, and transport state are scoped to the
+        authenticated device. A first request creates an empty automatic queue.
+      responses:
+        '200':
+          description: Active queue metadata and this device's playback state. ETag contains the queue revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentQueue'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /queues:
+    get:
+      tags: [Playback Queues]
+      operationId: listPlaybackQueues
+      summary: List all queues accessible to the current user
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Automatic and manually named queues, available across devices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueuePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Playback Queues]
+      operationId: createPlaybackQueue
+      summary: Create and activate a new automatic queue on this device
+      description: |
+        Creates a new queue from the supplied ordered file IDs and activates
+        it on the calling device. The device's previous queue is retained and
+        remains available to other devices. Duplicate file IDs are allowed.
         Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
@@ -990,14 +871,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaylistItemsReplace'
+              $ref: '#/components/schemas/PlaybackQueueCreate'
       responses:
-        '200':
-          description: New ordered playlist contents.
+        '201':
+          description: New automatic queue created and activated.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlaylistItemList'
+                $ref: '#/components/schemas/PlaybackQueue'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1005,14 +886,58 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
-  /playlists/{playlistId}/items/{itemId}:
-    delete:
-      tags: [Playlists]
-      operationId: removePlaylistItem
-      summary: Remove one playlist occurrence
+  /queues/{queueId}:
+    parameters:
+      - $ref: '#/components/parameters/QueueId'
+    get:
+      tags: [Playback Queues]
+      operationId: getPlaybackQueue
+      summary: Get queue metadata
+      responses:
+        '200':
+          description: Queue metadata; ETag contains the current queue revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueue'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Playback Queues]
+      operationId: renamePlaybackQueue
+      summary: Rename a saved queue
+      description: Requires If-Match with the current queue revision. Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
       parameters:
-        - $ref: '#/components/parameters/PlaylistId'
-        - $ref: '#/components/parameters/PlaylistItemId'
+        - $ref: '#/components/parameters/QueueRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackQueueRename'
+      responses:
+        '200':
+          description: Renamed queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueue'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          description: The supplied queue revision is stale.
+        '428':
+          description: If-Match is required.
+    delete:
+      tags: [Playback Queues]
+      operationId: deletePlaybackQueue
+      summary: Delete a queue that is not active on any device
       description: Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
@@ -1020,11 +945,329 @@ paths:
           csrfToken: []
       responses:
         '204':
-          description: Playlist item removed.
+          description: Queue deleted.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Queue is still active on one or more devices.
+
+  /queues/{queueId}/state:
+    parameters:
+      - $ref: '#/components/parameters/QueueId'
+    get:
+      tags: [Playback Queues]
+      operationId: getDevicePlaybackQueueState
+      summary: Read this device's playback state for a queue
+      description: |
+        Returns playback position, current occurrence, transport status, shuffle,
+        and repeat for this authenticated device and the specified queue. It may
+        initialize a default state row if this device has not opened the queue
+        before, but it never changes the device's active-queue pointer.
+      security:
+        - bearerAuth: []
+        - webSession: []
+      responses:
+        '200':
+          description: Per-device playback state for the requested queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePlaybackState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /queues/{queueId}/items:
+    parameters:
+      - $ref: '#/components/parameters/QueueId'
+    get:
+      tags: [Playback Queues]
+      operationId: listPlaybackQueueItems
+      summary: Get an ordered page of queue entries
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Queue entries. Each occurrence has a separate item ID, so repeated files are preserved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueueItemPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Playback Queues]
+      operationId: addPlaybackQueueItem
+      summary: Insert a file into a queue
+      description: |
+        The client supplies a stable UUID item_id and persists it with its pending
+        sync operation. Retrying the same item_id, queue, file_id, and position is
+        idempotent even if the original response was lost or the occurrence was
+        subsequently removed. Reusing the ID for a different request returns 409.
+        Requires If-Match with the current queue revision. Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/QueueRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackQueueItemCreate'
+      responses:
+        '201':
+          description: Queue occurrence created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueueItem'
+        '200':
+          description: Idempotent retry; the previously created occurrence is still present.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueueItem'
+        '204':
+          description: Idempotent retry; the original occurrence was already accepted and has since been removed.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Queue revision conflict or item_id reused for a different operation.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '428':
+          description: If-Match is required.
+    put:
+      tags: [Playback Queues]
+      operationId: replacePlaybackQueueItems
+      summary: Reorder or remove existing queue occurrences
+      description: |
+        Replaces the complete ordered sequence in one transaction. Every entry
+        must include the existing item_id and its matching file_id. This endpoint
+        only reorders or removes occurrences; it never creates new occurrences.
+        Add new entries with POST, supplying a client-generated stable item_id.
+        Repeated file IDs are allowed as long as each occurrence has its own ID.
+        Requires If-Match with the current queue revision. Browser clients must
+        send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/QueueRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackQueueItemsReplace'
+      responses:
+        '200':
+          description: Updated queue metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueue'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '428':
+          description: If-Match is required.
+
+  /queues/{queueId}/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/QueueId'
+      - $ref: '#/components/parameters/QueueItemId'
+    delete:
+      tags: [Playback Queues]
+      operationId: removePlaybackQueueItem
+      summary: Remove one occurrence from a queue
+      description: Requires If-Match with the current queue revision. Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/QueueRevision'
+      responses:
+        '204':
+          description: Queue occurrence removed.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '428':
+          description: If-Match is required.
+
+  /queue/save:
+    post:
+      tags: [Playback Queues]
+      operationId: saveCurrentPlaybackQueue
+      summary: Save or rename a queue by ID using a user-supplied name
+      description: |
+        Changes the selected automatic queue into a named saved queue, or renames
+        the selected saved queue. The request names the target queue explicitly,
+        even when it is no longer active on this device. It updates the same mutable
+        queue; it does not create a snapshot. All subsequent item changes and
+        consumed tracks are reflected in this named queue. Repeating the same save
+        with the same queue_id and name is idempotent. Requires If-Match with the
+        queue revision.
+        Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/QueueRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackQueueSave'
+      responses:
+        '200':
+          description: Named, mutable queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackQueue'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '428':
+          description: If-Match is required.
+
+  /queue/activate:
+    put:
+      tags: [Playback Queues]
+      operationId: activatePlaybackQueue
+      summary: Open a saved or automatic queue on this device
+      description: |
+        Changes only this device's active queue reference and playback cursor.
+        The previous queue is retained; queue contents are shared across
+        devices, while playback position/state remain specific to each device and each queue it has opened.
+        Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackQueueActivate'
+      responses:
+        '200':
+          description: Activated queue and this device's playback state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentQueue'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /queue/state:
+    put:
+      tags: [Playback Queues]
+      operationId: updateDevicePlaybackState
+      summary: Persist this device's playback position and transport settings
+      description: |
+        The request includes queue_id and may update this device's state for an inactive
+        queue, so offline outbox operations can synchronize after the user switches queues.
+        Reopening a queue restores that device's saved cursor; updates never change playback
+        position on another device.
+        Natural completion under repeat one restarts the same occurrence. Under repeat all,
+        the client advances and wraps through its persisted linear/shuffle order by updating
+        this device's state without consuming shared queue entries. With repeat off, natural
+        completion calls /queue/consume; explicit Next always calls /queue/consume regardless
+        of repeat mode. If another device deletes the current occurrence, the client refreshes
+        queue items, reconciles using its previous local order, and writes a valid current item
+        (or null/paused when no successor exists). expected_revision must match the latest
+        state revision returned for this device/queue pair. Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePlaybackStateUpdate'
+      responses:
+        '200':
+          description: Updated device playback state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePlaybackState'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /queue/consume:
+    post:
+      tags: [Playback Queues]
+      operationId: consumePlaybackQueueItem
+      summary: Remove one completed or explicitly advanced queue occurrence
+      description: |
+        The request includes queue_id and removes one queue-item ID from that shared
+        mutable queue, even when it is no longer the active queue on this device. It advances
+        this device's cursor for that queue when it was pointing at that occurrence.
+        Other devices keep their independent playback state and may need to
+        reconcile a cursor whose item was removed. Use this operation for natural
+        completion only when repeat is off, and for every explicit Next action.
+        Repeat-one and repeat-all natural completion update only the requesting
+        device's state via /queue/state, leaving shared queue contents unchanged. A consume
+        receipt is committed atomically with the deletion; retrying the same queue_id,
+        item_id, and next_item_id returns the latest queue/state even with the original stale ETag.
+        When shuffle is enabled and another occurrence remains, next_item_id must
+        be selected from this device's persisted shuffle order; the server validates
+        that it is another item in the specified queue. Consuming the final occurrence
+        requires no successor ID. Without shuffle, next_item_id is optional and the
+        server otherwise selects the next item in queue order. Requires If-Match with
+        the current queue revision. Browser clients must send X-CSRF-Token.
+      security:
+        - bearerAuth: []
+        - webSession: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/QueueRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackQueueConsume'
+      responses:
+        '200':
+          description: Updated queue and playback state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentQueue'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '428':
+          description: If-Match is required.
 
   /admin/overview:
     get:
@@ -1546,20 +1789,28 @@ components:
       schema:
         type: string
         format: uuid
-    PlaylistId:
-      name: playlistId
+    QueueId:
+      name: queueId
       in: path
       required: true
       schema:
         type: string
         format: uuid
-    PlaylistItemId:
+    QueueItemId:
       name: itemId
       in: path
       required: true
       schema:
         type: string
         format: uuid
+    QueueRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag from the latest queue response; currently a quoted positive integer revision.
+      schema:
+        type: string
+        pattern: '^"[1-9][0-9]*"$'
     LibraryId:
       name: libraryId
       in: path
@@ -2382,33 +2633,81 @@ components:
           items:
             $ref: '#/components/schemas/RandomTrack'
 
-    Playlist:
+    PlaybackQueue:
       type: object
-      required: [id, name, item_count]
+      required: [id, kind, name, revision, item_count, created_at, updated_at]
       properties:
         id:
           type: string
           format: uuid
-        name:
+        kind:
           type: string
-        description:
+          enum: [automatic, saved]
+        name:
           type: [string, 'null']
+          maxLength: 200
+          description: Null for automatic queues; manually supplied for saved queues.
+        origin_device_id:
+          type: [string, 'null']
+          format: uuid
+        origin_device_name:
+          type: [string, 'null']
+        revision:
+          type: integer
+          minimum: 1
         item_count:
           type: integer
           minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
-    PlaylistPage:
+    PlaybackQueuePage:
       type: object
       required: [items, page]
       properties:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/Playlist'
+            $ref: '#/components/schemas/PlaybackQueue'
         page:
           $ref: '#/components/schemas/PageInfo'
 
-    PlaylistCreate:
+    PlaybackQueueCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            additionalProperties: false
+            required: [file_id]
+            properties:
+              file_id:
+                type: string
+                format: uuid
+
+    PlaybackQueueSave:
+      type: object
+      additionalProperties: false
+      required: [queue_id, name]
+      properties:
+        queue_id:
+          type: string
+          format: uuid
+          description: Queue to save or rename; it need not be active on this device.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: User-entered name for this queue.
+
+    PlaybackQueueRename:
       type: object
       additionalProperties: false
       required: [name]
@@ -2417,35 +2716,8 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-        description:
-          type: [string, 'null']
-          maxLength: 2000
 
-    PlaylistUpdate:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 200
-        description:
-          type: [string, 'null']
-          maxLength: 2000
-
-    PlaylistDetail:
-      allOf:
-        - $ref: '#/components/schemas/Playlist'
-        - type: object
-          required: [items]
-          properties:
-            items:
-              type: array
-              items:
-                $ref: '#/components/schemas/PlaylistItem'
-
-    PlaylistItem:
+    PlaybackQueueItem:
       type: object
       required: [id, position, file, added_at]
       properties:
@@ -2461,11 +2733,15 @@ components:
           type: string
           format: date-time
 
-    PlaylistItemCreate:
+    PlaybackQueueItemCreate:
       type: object
       additionalProperties: false
-      required: [file_id]
+      required: [item_id, file_id]
       properties:
+        item_id:
+          type: string
+          format: uuid
+          description: Client-generated stable occurrence ID reused unchanged for every retry of this add operation.
         file_id:
           type: string
           format: uuid
@@ -2474,7 +2750,7 @@ components:
           minimum: 0
           description: Omit to append at the end.
 
-    PlaylistItemsReplace:
+    PlaybackQueueItemsReplace:
       type: object
       additionalProperties: false
       required: [items]
@@ -2484,31 +2760,116 @@ components:
           maxItems: 10000
           items:
             type: object
-            required: [file_id]
+            additionalProperties: false
+            required: [item_id, file_id]
             properties:
+              item_id:
+                type: string
+                format: uuid
+                description: Existing occurrence ID to retain during reordering; new IDs must be added via POST.
               file_id:
                 type: string
                 format: uuid
 
-    PlaylistItemList:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/PlaylistItem'
-
-    PlaylistItemPage:
+    PlaybackQueueItemPage:
       type: object
       required: [items, page]
       properties:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/PlaylistItem'
+            $ref: '#/components/schemas/PlaybackQueueItem'
         page:
           $ref: '#/components/schemas/PageInfo'
+
+    CurrentQueue:
+      type: object
+      required: [queue, playback_state]
+      properties:
+        queue:
+          $ref: '#/components/schemas/PlaybackQueue'
+        playback_state:
+          $ref: '#/components/schemas/DevicePlaybackState'
+
+    PlaybackQueueActivate:
+      type: object
+      additionalProperties: false
+      required: [queue_id]
+      properties:
+        queue_id:
+          type: string
+          format: uuid
+
+    DevicePlaybackState:
+      type: object
+      required: [queue_id, current_item_id, position_ms, playback_status, shuffle_enabled, repeat_mode, revision, updated_at]
+      properties:
+        queue_id:
+          type: string
+          format: uuid
+        current_item_id:
+          type: [string, 'null']
+          format: uuid
+        position_ms:
+          type: integer
+          minimum: 0
+        playback_status:
+          type: string
+          enum: [playing, paused, stopped]
+        shuffle_enabled:
+          type: boolean
+        repeat_mode:
+          type: string
+          enum: [off, one, all]
+        revision:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+
+    DevicePlaybackStateUpdate:
+      type: object
+      additionalProperties: false
+      required: [queue_id, position_ms, playback_status, shuffle_enabled, repeat_mode, expected_revision]
+      properties:
+        queue_id:
+          type: string
+          format: uuid
+          description: Queue whose per-device state is being updated; it need not be active on this device.
+        current_item_id:
+          type: [string, 'null']
+          format: uuid
+        position_ms:
+          type: integer
+          minimum: 0
+        playback_status:
+          type: string
+          enum: [playing, paused, stopped]
+        shuffle_enabled:
+          type: boolean
+        repeat_mode:
+          type: string
+          enum: [off, one, all]
+        expected_revision:
+          type: integer
+          minimum: 1
+
+    PlaybackQueueConsume:
+      type: object
+      additionalProperties: false
+      required: [queue_id, item_id]
+      properties:
+        queue_id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        next_item_id:
+          type: string
+          format: uuid
+          description: Required when shuffle is enabled and at least one other occurrence remains; the next occurrence selected by this device.
 
     ScanStartRequest:
       type: object

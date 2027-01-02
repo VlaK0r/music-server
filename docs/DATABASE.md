@@ -37,6 +37,10 @@ go run ./cmd/music-server version
 - `db status` lists embedded migrations and checks applied checksums.
 - `db check` runs SQLite `integrity_check` and `foreign_key_check` with a 15-minute default timeout; override it with `--timeout` (for example, `--timeout 20m`). The full integrity scan reads every database page and can take several minutes on a Raspberry Pi.
 
+## Playback queue persistence
+
+Migration `0009_playback_queues.sql` adds shared mutable queue records and ordered queue occurrences, plus one active-queue pointer per device and a separate playback-state row for each device/queue pair. Queue items reference indexed audio files; queue revisions support optimistic concurrency. Migration `0010_playback_queue_item_mutations.sql` stores durable receipts for client-generated queue-item IDs so a retried add cannot create a duplicate or resurrect an occurrence that has since been removed. Migration `0011_playback_queue_item_consumptions.sql` records completed consume operations so a response-lost retry cannot consume a second item. The old playlist tables from the initial schema are retained only for migration compatibility and are not used by the API or clients.
+
 ## Migration policy
 
 - SQL migration files are embedded into the executable at build time.
@@ -76,4 +80,4 @@ go run ./cmd/music-server db check --path ./data/music.db
 
 ## Test data
 
-`testdata/musicbrainz_fixture.sql` is deterministic synthetic data (not real MusicBrainz entity records). It exercises a shared Recording across two Release Tracks, multiple release editions, multi-disc media, Artist Credit join phrases, Picard-style Recording/Release Track tag mapping, multiple genres, unknown tags, and repeated playlist items.
+`testdata/musicbrainz_fixture.sql` is deterministic synthetic data (not real MusicBrainz entity records). It exercises a shared Recording across two Release Tracks, multiple release editions, multi-disc media, Artist Credit join phrases, Picard-style Recording/Release Track tag mapping, multiple genres, unknown tags, and repeated queue items (separate occurrence IDs).

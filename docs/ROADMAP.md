@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, and the authenticated read-only Catalogue API are implemented. Authenticated original-audio streaming with HTTP byte ranges and protected artwork delivery are implemented in PR #9. Playlist CRUD is the next server milestone.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, authenticated catalogue/media APIs, and shared mutable playback queues are implemented on their respective feature branches/PRs. PR #11 now specifies and tests device-local repeat behavior, stale-cursor recovery after remote deletion, queue-scoped offline state/consume/save operations, idempotent add/consume/delete/save retries, stable-ID-only queue reordering, and shuffle consumption of the final item. Additive migrations 0010 and 0011 persist mutation receipts. The latest CI run is pending for the current PR head; the PR remains draft, open, unmerged, and undeployed. No queue feature has been deployed to the Raspberry Pi.
 
 The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 
@@ -52,7 +52,7 @@ The product consists of one self-hosted server and four client experiences: Andr
 - [ ] Define stable resource IDs, DTOs, pagination, sorting, filters, limits, and a common error envelope.
 - [ ] Define authentication, device sessions, revocation, role/permission matrix, and browser session security.
 - [ ] Define the authenticated library/scan control API and live progress transport (SSE with polling fallback).
-- [x] Draft the shared OpenAPI 3.1 contract at `api/openapi.yaml`, covering authentication, catalogue, media, playlists, library scans, and Admin operations.
+- [x] Draft the shared OpenAPI 3.1 contract at `api/openapi.yaml`, covering authentication, catalogue, media, shared playback queues, library scans, and Admin operations.
 - [x] Add an OpenAPI lint step to GitHub Actions CI.
 - [ ] Review and freeze the OpenAPI contract before client implementation.
 - [ ] Add server API conformance/integration tests against the OpenAPI contract.
@@ -83,11 +83,12 @@ The product consists of one self-hosted server and four client experiences: Andr
 
 - [x] Implement paginated artists, album groups, releases, tracks/files, genres, and tag-detail endpoints.
 - [x] Implement search, filters, stable sorting, and bounded random selection.
-- [ ] Implement authenticated original-audio streaming with HTTP Range and seeking support.
-- [ ] Implement authenticated artwork endpoints.
-- [ ] Implement playlist CRUD and ordered playlist items, preserving duplicates.
+- [x] Implement authenticated original-audio streaming with HTTP Range and seeking support (PR #9).
+- [x] Implement authenticated artwork endpoints (PR #9).
+- [x] Implement shared mutable playback queues: automatic queue retention, user-supplied names, ordered occurrences, cross-device access, and per-device playback state (PR #11).
+- [x] Make queue-add, consume, delete, and manual-save retries idempotent after lost responses; bind delayed operations to explicit queue IDs (PR #11; current CI run pending).
 - [x] Add integration tests for catalogue authorization, pagination, filtering, search, and bounded random selection.
-- [ ] Add integration tests for streaming ranges, artwork, playlists, and their migrations.
+- [x] Add integration tests for streaming ranges, artwork, queue order/revisions, cross-device access, stale cursor reconciliation, shuffle final-item consumption, stable-ID reordering, offline queue-scoped retries, and queue migrations (PRs #9 and #11).
 
 ## Phase 5 — Admin panel MVP
 
@@ -116,11 +117,11 @@ Repository: [VlaK0r/music-android](https://github.com/VlaK0r/music-android).
 
 - [ ] Implement server profiles, secure sign-in, server identity verification, and resilient LAN/remote endpoint selection.
 - [ ] Implement library browsing, search, filters, track details, tags, and artwork.
-- [ ] Implement playback, queue, shuffle/repeat, seeking, and server playlists.
+- [ ] Implement playback, shared queues, shuffle/repeat, and seeking.
 - [ ] Implement reliable background playback, notification, lock-screen, Bluetooth, and audio-focus behavior.
-- [ ] Persist queue and playback position across process/device restarts.
+- [ ] Persist the local queue copy and device playback state across process/device restarts; synchronize shared queue contents with the server.
 - [ ] Implement and validate ReplayGain and gapless behavior on the supported device/codec matrix.
-- [ ] Validate Android Auto browsing/playback and network interruption recovery.
+- [ ] Validate Android Auto browsing/playback, network interruption recovery, and queue reconciliation between devices.
 
 ## Phase 7 — Desktop client MVP
 
@@ -132,7 +133,7 @@ Run the Desktop technology spike in parallel with Android implementation, then c
 - [ ] Decide and document the supported Linux, Windows, and macOS versions based on prototype results.
 - [ ] Implement server profiles, secure sign-in, and server identity verification.
 - [ ] Implement library browsing, search, filters, track details, tags, and artwork.
-- [ ] Implement playback, queue, seeking, shuffle/repeat, and server playlists.
+- [ ] Implement playback, shared queues, seeking, shuffle/repeat, and named queue management.
 - [ ] Implement keyboard shortcuts, desktop media controls, and persistent local preferences.
 - [ ] Validate install/update/uninstall and playback behavior on the supported OS matrix.
 
@@ -142,7 +143,7 @@ Proposed application: `web` in `VlaK0r/music-web`, sharing workspace infrastruct
 
 - [ ] Implement the Web client shell, responsive navigation, API integration, and browser authentication using the shared workspace foundations.
 - [ ] Implement responsive library browsing, search, filters, track details, and artwork.
-- [ ] Implement browser playback, queue, seeking, and server playlists.
+- [ ] Implement browser playback, shared queues, seeking, and named queue management.
 - [ ] Handle browser autoplay policy, supported formats, expired sessions, and network recovery.
 - [ ] Validate accessibility and the supported desktop/mobile browser matrix.
 - [ ] Evaluate installable PWA support without making offline audio downloads an MVP dependency.
@@ -165,4 +166,4 @@ Proposed application: `web` in `VlaK0r/music-web`, sharing workspace infrastruct
 - Cloud accounts or a vendor-hosted backend.
 - Listening analytics, recommendations, or automatic library quality scoring.
 - Automatic metadata rewriting or modification of source audio files.
-- Cross-device playback queue synchronization.
+- Full offline audio download/library synchronization.

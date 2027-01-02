@@ -26,7 +26,7 @@ This keeps deployment and resource usage small while preserving boundaries betwe
        +------------------------------+------------------------------+
        |                              |                              |
   Authentication                 User API                       Admin API
-  and authorization        catalogue/search/playlists       library/scan/ops
+  and authorization        catalogue/search/queues       library/scan/ops
        |                              |                              |
        +------------------------------+------------------------------+
                                       |
@@ -46,11 +46,11 @@ The reverse proxy is optional for trusted local-network use. Internet-facing dep
 
 ## 3. Client and server boundaries
 
-- The server is the source of truth for the catalogue, accounts, library roots, authorization, artwork metadata, and playlists.
+- The server is the source of truth for the catalogue, accounts, library roots, authorization, artwork metadata, and shared playback-queue contents.
 - Android, Desktop, and Web are user-facing music clients. They share API semantics but may use platform-specific UI, playback engines, persistence, and OS integrations.
 - Admin is a distinct owner-facing application. It uses separately authorized administrative endpoints; it is not granted access merely because its UI is hidden from normal users.
 - Clients may cache catalogue pages and artwork. They must not write directly to the server database or original audio files.
-- Server playlists are shared data. Playback queues and playback position are device-local in the MVP.
+- Queue contents are shared, mutable server data available on every device. Playback position and transport settings are stored per device and per queue; switching away and returning restores that device's saved cursor. Clients also keep a local queue copy for offline resilience. Repeat-one/repeat-all natural completion is handled by the device-local cursor without consuming shared entries; explicit Next still consumes. If a remote edit deletes a device's current item, that client reconciles against its previous local linear/shuffle order and persists a valid cursor with the device-state revision.
 
 ## 4. Suggested server package boundaries
 
@@ -59,7 +59,7 @@ The reverse proxy is optional for trusted local-network use. Internet-facing dep
 - `internal/auth`: Argon2id password hashing, authentication, sessions, authorization
 - `internal/admin`: server/library/device operations exposed to authorized administrators
 - `internal/library`: first-run owner setup and configured library roots
-- `internal/catalog`: artists, albums/releases, tracks, genres, search, and playlist operations
+- `internal/catalog`: artists, albums/releases, tracks, genres, search. `internal/playback`: queue entries, queue revisions, activation, and per-device playback state
 - `internal/streaming`: safe file access, range requests, stream headers
 - `internal/scanner`: symlink-safe filesystem traversal, scan jobs, progress, incremental change detection, missing-file handling
 - `internal/metadata`: read-only TagLib/WASM metadata reader, Picard canonical mapping, embedded artwork extraction
@@ -73,7 +73,7 @@ The exact package layout may evolve, but domain logic must not depend on HTTP ha
 
 The OpenAPI 3 document in `api/openapi.yaml` is the authoritative contract shared by all clients.
 
-- Use versioned REST/JSON for catalogue, authentication, playlists, library operations, and administration.
+- Use versioned REST/JSON for catalogue, authentication, shared playback queues, library operations, and administration.
 - Use authenticated HTTP byte ranges for original-audio streaming.
 - Use Server-Sent Events for one-way scan progress where practical; polling remains a fallback.
 - Keep health/readiness checks separate from user-facing API resources.
