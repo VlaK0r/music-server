@@ -1088,12 +1088,15 @@ paths:
     post:
       tags: [Playback Queues]
       operationId: saveCurrentPlaybackQueue
-      summary: Save or rename the active queue using a user-supplied name
+      summary: Save or rename a queue by ID using a user-supplied name
       description: |
-        Changes the active automatic queue into a named saved queue, or renames
-        the active saved queue. It updates the same mutable queue; it does not
-        create a snapshot. All subsequent item changes and consumed tracks are
-        reflected in this named queue. Requires If-Match with the queue revision.
+        Changes the selected automatic queue into a named saved queue, or renames
+        the selected saved queue. The request names the target queue explicitly,
+        even when it is no longer active on this device. It updates the same mutable
+        queue; it does not create a snapshot. All subsequent item changes and
+        consumed tracks are reflected in this named queue. Repeating the same save
+        with the same queue_id and name is idempotent. Requires If-Match with the
+        queue revision.
         Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
@@ -2664,13 +2667,17 @@ components:
     PlaybackQueueSave:
       type: object
       additionalProperties: false
-      required: [name]
+      required: [queue_id, name]
       properties:
+        queue_id:
+          type: string
+          format: uuid
+          description: Queue to save or rename; it need not be active on this device.
         name:
           type: string
           minLength: 1
           maxLength: 200
-          description: User-entered name for the current queue.
+          description: User-entered name for this queue.
 
     PlaybackQueueRename:
       type: object
