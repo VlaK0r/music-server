@@ -22,7 +22,7 @@ The Admin experience is a distinct application surface, not an administrative mo
 
 Repository: [VlaK0r/music-android](https://github.com/VlaK0r/music-android)
 
-- Browse artists, album groups, releases, tracks, genres, and saved queues.
+- Browse artists, album groups, releases, tracks, genres, and queues.
 - Search, filter, inspect tags, and view artwork.
 - Stream original audio and manage a local playback queue.
 - Provide reliable background playback, media notification, lock-screen, Bluetooth, and Android Auto integration.
@@ -93,7 +93,7 @@ The existing operational endpoints `/healthz` and `/readyz` remain operational h
 The following capabilities should be consistent across Android, Desktop, and Web:
 
 - Browse the same server catalogue and use the same search/filter semantics.
-- See the same saved queues and artwork.
+- See the same queues and artwork.
 - Use the same identity, authorization, and error semantics.
 - Stream the same original audio files without client-specific transcoding assumptions.
 - Preserve user data on transient network failures.
@@ -155,7 +155,6 @@ The following remain outside the initial MVP unless separately approved:
 - Cloud accounts or a vendor-hosted backend.
 - Listening analytics, recommendations, or automatic library quality scoring.
 - Automatic online metadata rewriting or modification of source audio files.
-- Cross-device playback queue synchronization and revision conflict handling.
 
 ## 8. Delivery sequence
 
