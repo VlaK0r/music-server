@@ -17,84 +17,92 @@ import (
 )
 
 const (
-	maxQueueItems = 10000
-	maxQueueBody = 2 << 20
+	maxQueueItems      = 10000
+	maxQueueBody       = 2 << 20
 	queuePositionStage = maxQueueItems + 1
 )
 
 var (
-	errQueueNotFound = errors.New("queue_not_found")
-	errQueueConflict = errors.New("queue_revision_conflict")
-	errQueueNameUsed = errors.New("queue_name_used")
-	errQueueActive = errors.New("queue_is_active")
+	errQueueNotFound        = errors.New("queue_not_found")
+	errQueueConflict        = errors.New("queue_revision_conflict")
+	errQueueNameUsed        = errors.New("queue_name_used")
+	errQueueActive          = errors.New("queue_is_active")
 	errQueueFileUnavailable = errors.New("queue_file_unavailable")
 )
 
 type playbackQueueDTO struct {
-	ID string `json:"id"`
-	Kind string `json:"kind"`
-	Name *string `json:"name"`
-	OriginDeviceID *string `json:"origin_device_id"`
+	ID               string  `json:"id"`
+	Kind             string  `json:"kind"`
+	Name             *string `json:"name"`
+	OriginDeviceID   *string `json:"origin_device_id"`
 	OriginDeviceName *string `json:"origin_device_name"`
-	Revision int64 `json:"revision"`
-	ItemCount int `json:"item_count"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	Revision         int64   `json:"revision"`
+	ItemCount        int     `json:"item_count"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
 }
 
 type playbackQueueItemDTO struct {
-	ID string `json:"id"`
-	Position int `json:"position"`
-	File catalogFile `json:"file"`
-	AddedAt string `json:"added_at"`
+	ID       string      `json:"id"`
+	Position int         `json:"position"`
+	File     catalogFile `json:"file"`
+	AddedAt  string      `json:"added_at"`
 }
 
 type devicePlaybackStateDTO struct {
-	QueueID string `json:"queue_id"`
-	CurrentItemID *string `json:"current_item_id"`
-	PositionMS int64 `json:"position_ms"`
-	PlaybackStatus string `json:"playback_status"`
-	ShuffleEnabled bool `json:"shuffle_enabled"`
-	RepeatMode string `json:"repeat_mode"`
-	Revision int64 `json:"revision"`
-	UpdatedAt string `json:"updated_at"`
+	QueueID        string  `json:"queue_id"`
+	CurrentItemID  *string `json:"current_item_id"`
+	PositionMS     int64   `json:"position_ms"`
+	PlaybackStatus string  `json:"playback_status"`
+	ShuffleEnabled bool    `json:"shuffle_enabled"`
+	RepeatMode     string  `json:"repeat_mode"`
+	Revision       int64   `json:"revision"`
+	UpdatedAt      string  `json:"updated_at"`
 }
 
 type currentQueueResponse struct {
-	Queue playbackQueueDTO `json:"queue"`
+	Queue         playbackQueueDTO       `json:"queue"`
 	PlaybackState devicePlaybackStateDTO `json:"playback_state"`
 }
 
 type queueItemInput struct {
-	ItemID string `json:"item_id,omitempty"`
-	FileID string `json:"file_id"`
-	Position *int `json:"position,omitempty"`
+	ItemID   string `json:"item_id,omitempty"`
+	FileID   string `json:"file_id"`
+	Position *int   `json:"position,omitempty"`
 }
-type queueCreateRequest struct { Items []queueItemInput `json:"items"` }
+type queueCreateRequest struct {
+	Items []queueItemInput `json:"items"`
+}
 type queueSaveRequest struct {
 	QueueID string `json:"queue_id"`
+	Name    string `json:"name"`
+}
+type queueRenameRequest struct {
 	Name string `json:"name"`
 }
-type queueRenameRequest struct { Name string `json:"name"` }
-type queueItemsReplaceRequest struct { Items []queueItemInput `json:"items"` }
-type queueItemCreateRequest struct {
-	ItemID string `json:"item_id"`
-	FileID string `json:"file_id"`
-	Position *int `json:"position"`
+type queueItemsReplaceRequest struct {
+	Items []queueItemInput `json:"items"`
 }
-type queueActivateRequest struct { QueueID string `json:"queue_id"` }
-type queueStateUpdateRequest struct {
+type queueItemCreateRequest struct {
+	ItemID   string `json:"item_id"`
+	FileID   string `json:"file_id"`
+	Position *int   `json:"position"`
+}
+type queueActivateRequest struct {
 	QueueID string `json:"queue_id"`
-	CurrentItemID *string `json:"current_item_id"`
-	PositionMS int64 `json:"position_ms"`
-	PlaybackStatus string `json:"playback_status"`
-	ShuffleEnabled bool `json:"shuffle_enabled"`
-	RepeatMode string `json:"repeat_mode"`
-	ExpectedRevision int64 `json:"expected_revision"`
+}
+type queueStateUpdateRequest struct {
+	QueueID          string  `json:"queue_id"`
+	CurrentItemID    *string `json:"current_item_id"`
+	PositionMS       int64   `json:"position_ms"`
+	PlaybackStatus   string  `json:"playback_status"`
+	ShuffleEnabled   bool    `json:"shuffle_enabled"`
+	RepeatMode       string  `json:"repeat_mode"`
+	ExpectedRevision int64   `json:"expected_revision"`
 }
 type queueConsumeRequest struct {
-	QueueID string `json:"queue_id"`
-	ItemID string `json:"item_id"`
+	QueueID    string `json:"queue_id"`
+	ItemID     string `json:"item_id"`
 	NextItemID string `json:"next_item_id"`
 }
 
@@ -112,8 +120,12 @@ func (h *Handler) queueWriteSession(w http.ResponseWriter, r *http.Request, meth
 		return authenticatedSession{}, false
 	}
 	session, ok := h.authenticateRequest(w, r)
-	if !ok { return authenticatedSession{}, false }
-	if !h.verifyCSRF(w, r, session) { return authenticatedSession{}, false }
+	if !ok {
+		return authenticatedSession{}, false
+	}
+	if !h.verifyCSRF(w, r, session) {
+		return authenticatedSession{}, false
+	}
 	if !session.DeviceID.Valid || strings.TrimSpace(session.DeviceID.String) == "" {
 		writeAPIError(w, http.StatusConflict, "device_required", "This session is not associated with a registered client device. Sign in again from this device.")
 		return authenticatedSession{}, false
@@ -191,7 +203,9 @@ func scanQueueItem(row interface{ Scan(...any) error }) (playbackQueueItemDTO, e
 		&container, &codec, &duration, &bitrate, &sampleRate, &channels, &bits,
 		&recordingID, &releaseTrackID, &item.File.ScanStatus,
 	)
-	if err != nil { return item, err }
+	if err != nil {
+		return item, err
+	}
 	item.File.Container = catalogPtrString(container)
 	item.File.Codec = catalogPtrString(codec)
 	item.File.DurationMS = catalogPtrInt(duration)
@@ -219,7 +233,9 @@ func (h *Handler) loadPlaybackQueue(ctx context.Context, queueID, userID string)
 		&item.ID, &item.Kind, &name, &originID, &originName, &item.Revision,
 		&item.ItemCount, &item.CreatedAt, &item.UpdatedAt,
 	)
-	if err != nil { return item, err }
+	if err != nil {
+		return item, err
+	}
 	item.Name = catalogPtrString(name)
 	item.OriginDeviceID = catalogPtrString(originID)
 	item.OriginDeviceName = catalogPtrString(originName)
@@ -232,7 +248,9 @@ func (h *Handler) loadQueueItems(ctx context.Context, queueID, userID string, li
 		SELECT COUNT(*) FROM playback_queue_items qi
 		JOIN playback_queues q ON q.id=qi.queue_id
 		WHERE qi.queue_id=? AND q.owner_user_id=?
-	`, queueID, userID).Scan(&total); err != nil { return nil, 0, err }
+	`, queueID, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	query := queueItemSelect() + " ORDER BY qi.position,qi.id"
 	args := []any{queueID, userID, userID, userID}
 	if limit > 0 {
@@ -240,15 +258,21 @@ func (h *Handler) loadQueueItems(ctx context.Context, queueID, userID string, li
 		args = append(args, limit, offset)
 	}
 	rows, err := h.db.QueryContext(ctx, query, args...)
-	if err != nil { return nil, 0, err }
+	if err != nil {
+		return nil, 0, err
+	}
 	defer rows.Close()
 	items := make([]playbackQueueItemDTO, 0)
 	for rows.Next() {
 		item, scanErr := scanQueueItem(rows)
-		if scanErr != nil { return nil, 0, scanErr }
+		if scanErr != nil {
+			return nil, 0, scanErr
+		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil { return nil, 0, err }
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
 	return items, total, nil
 }
 
@@ -368,7 +392,9 @@ func queueFileIDs(items []queueItemInput) ([]string, bool) {
 	fileIDs := make([]string, len(items))
 	for i, item := range items {
 		fileID := strings.TrimSpace(item.FileID)
-		if fileID == "" { return nil, false }
+		if fileID == "" {
+			return nil, false
+		}
 		fileIDs[i] = fileID
 	}
 	return fileIDs, true
@@ -379,20 +405,28 @@ func validateQueueFiles(ctx context.Context, tx *sql.Tx, fileIDs []string, userI
 	values := make([]any, 0, len(fileIDs)+2)
 	placeholders := make([]string, 0, len(fileIDs))
 	for _, id := range fileIDs {
-		if _, ok := unique[id]; ok { continue }
+		if _, ok := unique[id]; ok {
+			continue
+		}
 		unique[id] = struct{}{}
 		placeholders = append(placeholders, "?")
 		values = append(values, id)
 	}
-	if len(unique) == 0 { return nil }
+	if len(unique) == 0 {
+		return nil
+	}
 	values = append(values, userID, userID)
 	query := "SELECT COUNT(DISTINCT af.id) FROM audio_files af " +
 		"JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id " +
 		"WHERE af.id IN (" + strings.Join(placeholders, ",") + ") AND af.scan_status='indexed' " +
 		"AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?))"
 	var count int
-	if err := tx.QueryRowContext(ctx, query, values...).Scan(&count); err != nil { return err }
-	if count != len(unique) { return errQueueFileUnavailable }
+	if err := tx.QueryRowContext(ctx, query, values...).Scan(&count); err != nil {
+		return err
+	}
+	if count != len(unique) {
+		return errQueueFileUnavailable
+	}
 	return nil
 }
 
@@ -401,17 +435,29 @@ func queueRevisionTx(ctx context.Context, tx *sql.Tx, queueID, userID string, ex
 	err := tx.QueryRowContext(ctx,
 		"SELECT revision FROM playback_queues WHERE id=? AND owner_user_id=?",
 		queueID, userID).Scan(&current)
-	if errors.Is(err, sql.ErrNoRows) { return 0, errQueueNotFound }
-	if err != nil { return 0, err }
-	if current != expected { return current, errQueueConflict }
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errQueueNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if current != expected {
+		return current, errQueueConflict
+	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE playback_queues SET revision=revision+1,updated_at=?
 		WHERE id=? AND owner_user_id=? AND revision=?
 	`, time.Now().UTC().Format(time.RFC3339Nano), queueID, userID, expected)
-	if err != nil { return 0, err }
+	if err != nil {
+		return 0, err
+	}
 	affected, err := result.RowsAffected()
-	if err != nil { return 0, err }
-	if affected == 0 { return current, errQueueConflict }
+	if err != nil {
+		return 0, err
+	}
+	if affected == 0 {
+		return current, errQueueConflict
+	}
 	return current + 1, nil
 }
 
@@ -507,8 +553,10 @@ func (h *Handler) handlePlaybackQueueState(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) handlePlaybackQueues(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
-	case http.MethodGet: h.handleListPlaybackQueues(w, r)
-	case http.MethodPost: h.handleCreatePlaybackQueue(w, r)
+	case http.MethodGet:
+		h.handleListPlaybackQueues(w, r)
+	case http.MethodPost:
+		h.handleCreatePlaybackQueue(w, r)
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This HTTP method is not allowed.")
@@ -517,13 +565,18 @@ func (h *Handler) handlePlaybackQueues(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleListPlaybackQueues(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.queueReadSession(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	limit, offset, ok := catalogPageArgs(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var total int64
 	if err := h.db.QueryRowContext(r.Context(),
 		"SELECT COUNT(*) FROM playback_queues WHERE owner_user_id=?", session.UserID).Scan(&total); err != nil {
-		writeAPIError(w, 500, "internal_error", "Queues could not be counted."); return
+		writeAPIError(w, 500, "internal_error", "Queues could not be counted.")
+		return
 	}
 	rows, err := h.db.QueryContext(r.Context(), `
 		SELECT q.id,q.queue_kind,q.name,q.origin_device_id,d.device_name,q.revision,
@@ -534,7 +587,10 @@ func (h *Handler) handleListPlaybackQueues(w http.ResponseWriter, r *http.Reques
 		WHERE q.owner_user_id=?
 		ORDER BY q.updated_at DESC,q.id LIMIT ? OFFSET ?
 	`, session.UserID, limit, offset)
-	if err != nil { writeAPIError(w, 500, "internal_error", "Queues could not be loaded."); return }
+	if err != nil {
+		writeAPIError(w, 500, "internal_error", "Queues could not be loaded.")
+		return
+	}
 	defer rows.Close()
 	items := make([]playbackQueueDTO, 0)
 	for rows.Next() {
@@ -542,50 +598,76 @@ func (h *Handler) handleListPlaybackQueues(w http.ResponseWriter, r *http.Reques
 		var name, originID, originName sql.NullString
 		if err := rows.Scan(&item.ID, &item.Kind, &name, &originID, &originName, &item.Revision,
 			&item.ItemCount, &item.CreatedAt, &item.UpdatedAt); err != nil {
-			writeAPIError(w, 500, "internal_error", "Queues could not be loaded."); return
+			writeAPIError(w, 500, "internal_error", "Queues could not be loaded.")
+			return
 		}
 		item.Name, item.OriginDeviceID, item.OriginDeviceName =
 			catalogPtrString(name), catalogPtrString(originID), catalogPtrString(originName)
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil { writeAPIError(w, 500, "internal_error", "Queues could not be loaded."); return }
+	if err := rows.Err(); err != nil {
+		writeAPIError(w, 500, "internal_error", "Queues could not be loaded.")
+		return
+	}
 	writeJSON(w, 200, catalogPage[playbackQueueDTO]{Items: items, Page: catalogPageResult(limit, offset, total)})
 }
 
 // Creating another queue activates it on this device but leaves the previous queue intact.
 func (h *Handler) handleCreatePlaybackQueue(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.queueWriteSession(w, r, http.MethodPost)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	var input queueCreateRequest
-	if !decodeQueueJSON(w, r, &input) { return }
+	if !decodeQueueJSON(w, r, &input) {
+		return
+	}
 	if len(input.Items) > maxQueueItems {
-		writeAPIError(w, 422, "queue_too_large", "A queue may contain at most 10000 items."); return
+		writeAPIError(w, 422, "queue_too_large", "A queue may contain at most 10000 items.")
+		return
 	}
 	fileIDs, valid := queueFileIDs(input.Items)
-	if !valid { writeAPIError(w, 422, "validation_error", "Every queue item must contain a file_id."); return }
+	if !valid {
+		writeAPIError(w, 422, "validation_error", "Every queue item must contain a file_id.")
+		return
+	}
 	queueID, err := database.NewID()
-	if err != nil { writeAPIError(w, 500, "internal_error", "A queue could not be created."); return }
+	if err != nil {
+		writeAPIError(w, 500, "internal_error", "A queue could not be created.")
+		return
+	}
 	tx, err := h.db.BeginTx(r.Context(), nil)
-	if err != nil { writeQueueError(w, err, "A queue could not be created."); return }
+	if err != nil {
+		writeQueueError(w, err, "A queue could not be created.")
+		return
+	}
 	defer tx.Rollback()
 	if err := validateQueueFiles(r.Context(), tx, fileIDs, session.UserID); err != nil {
-		writeQueueError(w, err, "The queue files could not be validated."); return
+		writeQueueError(w, err, "The queue files could not be validated.")
+		return
 	}
 	if _, err := tx.ExecContext(r.Context(), `
 		INSERT INTO playback_queues(id,owner_user_id,queue_kind,name,origin_device_id)
 		VALUES(?,?,'automatic',NULL,?)
 	`, queueID, session.UserID, session.DeviceID.String); err != nil {
-		writeQueueError(w, err, "A queue could not be created."); return
+		writeQueueError(w, err, "A queue could not be created.")
+		return
 	}
 	var firstItemID *string
 	for position, fileID := range fileIDs {
 		itemID, idErr := database.NewID()
-		if idErr != nil { writeQueueError(w, idErr, "Queue item IDs could not be generated."); return }
-		if position == 0 { firstItemID = &itemID }
+		if idErr != nil {
+			writeQueueError(w, idErr, "Queue item IDs could not be generated.")
+			return
+		}
+		if position == 0 {
+			firstItemID = &itemID
+		}
 		if _, err := tx.ExecContext(r.Context(), `
 			INSERT INTO playback_queue_items(id,queue_id,audio_file_id,position) VALUES(?,?,?,?)
 		`, itemID, queueID, fileID, position); err != nil {
-			writeQueueError(w, err, "Queue items could not be created."); return
+			writeQueueError(w, err, "Queue items could not be created.")
+			return
 		}
 	}
 	if _, err := tx.ExecContext(r.Context(),
@@ -604,9 +686,15 @@ func (h *Handler) handleCreatePlaybackQueue(w http.ResponseWriter, r *http.Reque
 		writeQueueError(w, err, "The new queue playback state could not be initialized.")
 		return
 	}
-	if err := tx.Commit(); err != nil { writeQueueError(w, err, "The queue could not be saved."); return }
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The queue could not be saved.")
+		return
+	}
 	queue, err := h.loadPlaybackQueue(r.Context(), queueID, session.UserID)
-	if err != nil { writeQueueError(w, err, "The new queue could not be loaded."); return }
+	if err != nil {
+		writeQueueError(w, err, "The new queue could not be loaded.")
+		return
+	}
 	setQueueETag(w, queue.Revision)
 	writeJSON(w, http.StatusCreated, queue)
 }
@@ -614,12 +702,21 @@ func (h *Handler) handleCreatePlaybackQueue(w http.ResponseWriter, r *http.Reque
 func (h *Handler) handlePlaybackQueue(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		session, ok := h.queueReadSession(w, r); if !ok { return }
+		session, ok := h.queueReadSession(w, r)
+		if !ok {
+			return
+		}
 		queue, err := h.loadPlaybackQueue(r.Context(), r.PathValue("queueId"), session.UserID)
-		if err != nil { writeQueueError(w, err, "The queue could not be loaded."); return }
-		setQueueETag(w, queue.Revision); writeJSON(w, 200, queue)
-	case http.MethodPatch: h.handleRenamePlaybackQueue(w, r)
-	case http.MethodDelete: h.handleDeletePlaybackQueue(w, r)
+		if err != nil {
+			writeQueueError(w, err, "The queue could not be loaded.")
+			return
+		}
+		setQueueETag(w, queue.Revision)
+		writeJSON(w, 200, queue)
+	case http.MethodPatch:
+		h.handleRenamePlaybackQueue(w, r)
+	case http.MethodDelete:
+		h.handleDeletePlaybackQueue(w, r)
 	default:
 		w.Header().Set("Allow", "GET, PATCH, DELETE")
 		writeAPIError(w, 405, "method_not_allowed", "This HTTP method is not allowed.")
@@ -627,67 +724,121 @@ func (h *Handler) handlePlaybackQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleRenamePlaybackQueue(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueWriteSession(w, r, http.MethodPatch); if !ok { return }
-	expected, ok := queueExpectedRevision(w, r); if !ok { return }
+	session, ok := h.queueWriteSession(w, r, http.MethodPatch)
+	if !ok {
+		return
+	}
+	expected, ok := queueExpectedRevision(w, r)
+	if !ok {
+		return
+	}
 	var input queueRenameRequest
-	if !decodeQueueJSON(w, r, &input) { return }
+	if !decodeQueueJSON(w, r, &input) {
+		return
+	}
 	name, valid := validateQueueName(input.Name)
-	if !valid { writeAPIError(w, 422, "validation_error", "A saved queue name must contain 1 to 200 characters."); return }
+	if !valid {
+		writeAPIError(w, 422, "validation_error", "A saved queue name must contain 1 to 200 characters.")
+		return
+	}
 	result, err := h.db.ExecContext(r.Context(), `
 		UPDATE playback_queues SET name=?,revision=revision+1,updated_at=?
 		WHERE id=? AND owner_user_id=? AND queue_kind='saved' AND revision=?
 	`, name, time.Now().UTC().Format(time.RFC3339Nano), r.PathValue("queueId"), session.UserID, expected)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") { writeQueueError(w, errQueueNameUsed, "Queue name is already in use."); return }
-		writeQueueError(w, err, "The queue could not be renamed."); return
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			writeQueueError(w, errQueueNameUsed, "Queue name is already in use.")
+			return
+		}
+		writeQueueError(w, err, "The queue could not be renamed.")
+		return
 	}
 	affected, err := result.RowsAffected()
-	if err != nil { writeQueueError(w, err, "The queue could not be renamed."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be renamed.")
+		return
+	}
 	if affected == 0 {
 		var kind string
 		var revision int64
 		err := h.db.QueryRowContext(r.Context(),
 			"SELECT queue_kind,revision FROM playback_queues WHERE id=? AND owner_user_id=?",
 			r.PathValue("queueId"), session.UserID).Scan(&kind, &revision)
-		if errors.Is(err, sql.ErrNoRows) { writeQueueError(w, errQueueNotFound, "Queue not found."); return }
-		if err != nil { writeQueueError(w, err, "The queue could not be renamed."); return }
-		if kind != "saved" { writeAPIError(w, 409, "queue_not_saved", "Save an automatic queue with a name before renaming it."); return }
-		writeQueueError(w, errQueueConflict, "The queue changed on another device."); return
+		if errors.Is(err, sql.ErrNoRows) {
+			writeQueueError(w, errQueueNotFound, "Queue not found.")
+			return
+		}
+		if err != nil {
+			writeQueueError(w, err, "The queue could not be renamed.")
+			return
+		}
+		if kind != "saved" {
+			writeAPIError(w, 409, "queue_not_saved", "Save an automatic queue with a name before renaming it.")
+			return
+		}
+		writeQueueError(w, errQueueConflict, "The queue changed on another device.")
+		return
 	}
 	queue, err := h.loadPlaybackQueue(r.Context(), r.PathValue("queueId"), session.UserID)
-	if err != nil { writeQueueError(w, err, "The renamed queue could not be loaded."); return }
-	setQueueETag(w, queue.Revision); writeJSON(w, 200, queue)
+	if err != nil {
+		writeQueueError(w, err, "The renamed queue could not be loaded.")
+		return
+	}
+	setQueueETag(w, queue.Revision)
+	writeJSON(w, 200, queue)
 }
 
 func (h *Handler) handleDeletePlaybackQueue(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueWriteSession(w, r, http.MethodDelete); if !ok { return }
+	session, ok := h.queueWriteSession(w, r, http.MethodDelete)
+	if !ok {
+		return
+	}
 	result, err := h.db.ExecContext(r.Context(), `
 		DELETE FROM playback_queues
 		WHERE id=? AND owner_user_id=?
 		  AND NOT EXISTS (SELECT 1 FROM device_active_queues s WHERE s.queue_id=playback_queues.id)
 	`, r.PathValue("queueId"), session.UserID)
-	if err != nil { writeQueueError(w, err, "The queue could not be deleted."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be deleted.")
+		return
+	}
 	affected, err := result.RowsAffected()
-	if err != nil { writeQueueError(w, err, "The queue could not be deleted."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be deleted.")
+		return
+	}
 	if affected == 0 {
 		var exists, active int
 		err := h.db.QueryRowContext(r.Context(), `
 			SELECT EXISTS(SELECT 1 FROM playback_queues WHERE id=? AND owner_user_id=?),
 			       EXISTS(SELECT 1 FROM device_active_queues WHERE queue_id=?)
 		`, r.PathValue("queueId"), session.UserID, r.PathValue("queueId")).Scan(&exists, &active)
-		if err != nil { writeQueueError(w, err, "The queue could not be deleted."); return }
-		if exists == 0 { writeQueueError(w, errQueueNotFound, "The queue was not found."); return }
-		if active == 1 { writeQueueError(w, errQueueActive, "The queue is active on at least one device."); return }
-		writeQueueError(w, errQueueNotFound, "The queue was not found."); return
+		if err != nil {
+			writeQueueError(w, err, "The queue could not be deleted.")
+			return
+		}
+		if exists == 0 {
+			writeQueueError(w, errQueueNotFound, "The queue was not found.")
+			return
+		}
+		if active == 1 {
+			writeQueueError(w, errQueueActive, "The queue is active on at least one device.")
+			return
+		}
+		writeQueueError(w, errQueueNotFound, "The queue was not found.")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) handlePlaybackQueueItems(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
-	case http.MethodGet: h.handleListPlaybackQueueItems(w, r)
-	case http.MethodPost: h.handleAddPlaybackQueueItem(w, r)
-	case http.MethodPut: h.handleReplacePlaybackQueueItems(w, r)
+	case http.MethodGet:
+		h.handleListPlaybackQueueItems(w, r)
+	case http.MethodPost:
+		h.handleAddPlaybackQueueItem(w, r)
+	case http.MethodPut:
+		h.handleReplacePlaybackQueueItems(w, r)
 	default:
 		w.Header().Set("Allow", "GET, POST, PUT")
 		writeAPIError(w, 405, "method_not_allowed", "This HTTP method is not allowed.")
@@ -695,13 +846,25 @@ func (h *Handler) handlePlaybackQueueItems(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleListPlaybackQueueItems(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueReadSession(w, r); if !ok { return }
-	limit, offset, ok := catalogPageArgs(w, r); if !ok { return }
+	session, ok := h.queueReadSession(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := catalogPageArgs(w, r)
+	if !ok {
+		return
+	}
 	queueID := r.PathValue("queueId")
 	queue, err := h.loadPlaybackQueue(r.Context(), queueID, session.UserID)
-	if err != nil { writeQueueError(w, err, "The queue could not be loaded."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be loaded.")
+		return
+	}
 	items, total, err := h.loadQueueItems(r.Context(), queueID, session.UserID, limit, offset)
-	if err != nil { writeQueueError(w, err, "Queue items could not be loaded."); return }
+	if err != nil {
+		writeQueueError(w, err, "Queue items could not be loaded.")
+		return
+	}
 	setQueueETag(w, queue.Revision)
 	writeJSON(w, 200, catalogPage[playbackQueueItemDTO]{Items: items, Page: catalogPageResult(limit, offset, total)})
 }
@@ -709,19 +872,25 @@ func (h *Handler) handleListPlaybackQueueItems(w http.ResponseWriter, r *http.Re
 func readQueueItemIDs(ctx context.Context, tx *sql.Tx, queueID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx,
 		"SELECT id FROM playback_queue_items WHERE queue_id=? ORDER BY position,id", queueID)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 	ids := make([]string, 0)
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil { return nil, err }
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
 }
 
 func stageQueuePositions(ctx context.Context, tx *sql.Tx, queueID string, ids []string) error {
-	if len(ids) == 0 { return nil }
+	if len(ids) == 0 {
+		return nil
+	}
 	if _, err := tx.ExecContext(ctx,
 		"UPDATE playback_queue_items SET position=position+? WHERE queue_id=?", queuePositionStage, queueID); err != nil {
 		return err
@@ -915,33 +1084,65 @@ func (h *Handler) loadQueueItem(ctx context.Context, queueID, itemID, userID str
 }
 
 func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueWriteSession(w, r, http.MethodPut); if !ok { return }
-	expected, ok := queueExpectedRevision(w, r); if !ok { return }
+	session, ok := h.queueWriteSession(w, r, http.MethodPut)
+	if !ok {
+		return
+	}
+	expected, ok := queueExpectedRevision(w, r)
+	if !ok {
+		return
+	}
 	var input queueItemsReplaceRequest
-	if !decodeQueueJSON(w, r, &input) { return }
-	if len(input.Items) > maxQueueItems { writeAPIError(w, 422, "queue_too_large", "A queue may contain at most 10000 items."); return }
+	if !decodeQueueJSON(w, r, &input) {
+		return
+	}
+	if len(input.Items) > maxQueueItems {
+		writeAPIError(w, 422, "queue_too_large", "A queue may contain at most 10000 items.")
+		return
+	}
 	fileIDs, valid := queueFileIDs(input.Items)
-	if !valid { writeAPIError(w, 422, "validation_error", "Every queue item must contain a file_id."); return }
+	if !valid {
+		writeAPIError(w, 422, "validation_error", "Every queue item must contain a file_id.")
+		return
+	}
 	queueID := r.PathValue("queueId")
 	tx, err := h.db.BeginTx(r.Context(), nil)
-	if err != nil { writeQueueError(w, err, "The queue could not be replaced."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be replaced.")
+		return
+	}
 	defer tx.Rollback()
 	newRevision, err := queueRevisionTx(r.Context(), tx, queueID, session.UserID, expected)
-	if err != nil { writeQueueError(w, err, "The queue changed before it could be replaced."); return }
-	if err := validateQueueFiles(r.Context(), tx, fileIDs, session.UserID); err != nil {
-		writeQueueError(w, err, "One or more queue files are unavailable."); return
+	if err != nil {
+		writeQueueError(w, err, "The queue changed before it could be replaced.")
+		return
 	}
-	type existingItem struct { fileID string }
+	if err := validateQueueFiles(r.Context(), tx, fileIDs, session.UserID); err != nil {
+		writeQueueError(w, err, "One or more queue files are unavailable.")
+		return
+	}
+	type existingItem struct{ fileID string }
 	existing := make(map[string]existingItem)
 	rows, err := tx.QueryContext(r.Context(),
 		"SELECT id,audio_file_id FROM playback_queue_items WHERE queue_id=?", queueID)
-	if err != nil { writeQueueError(w, err, "The current queue could not be read."); return }
+	if err != nil {
+		writeQueueError(w, err, "The current queue could not be read.")
+		return
+	}
 	for rows.Next() {
 		var id, fileID string
-		if err := rows.Scan(&id, &fileID); err != nil { rows.Close(); writeQueueError(w, err, "The current queue could not be read."); return }
-		existing[id] = existingItem{fileID:fileID}
+		if err := rows.Scan(&id, &fileID); err != nil {
+			rows.Close()
+			writeQueueError(w, err, "The current queue could not be read.")
+			return
+		}
+		existing[id] = existingItem{fileID: fileID}
 	}
-	if err := rows.Err(); err != nil { rows.Close(); writeQueueError(w, err, "The current queue could not be read."); return }
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeQueueError(w, err, "The current queue could not be read.")
+		return
+	}
 	rows.Close()
 	kept := make(map[string]struct{}, len(input.Items))
 	for i, item := range input.Items {
@@ -954,37 +1155,49 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 		item.ItemID = strings.TrimSpace(item.ItemID)
 		old, found := existing[item.ItemID]
 		if !found || old.fileID != item.FileID {
-			writeAPIError(w, 422, "invalid_item_id", "item_id must identify an existing occurrence of the same file in this queue."); return
+			writeAPIError(w, 422, "invalid_item_id", "item_id must identify an existing occurrence of the same file in this queue.")
+			return
 		}
 		if _, duplicate := kept[item.ItemID]; duplicate {
-			writeAPIError(w, 422, "duplicate_item_id", "An item_id may appear only once. Duplicate files use separate queue-item IDs."); return
+			writeAPIError(w, 422, "duplicate_item_id", "An item_id may appear only once. Duplicate files use separate queue-item IDs.")
+			return
 		}
 		kept[item.ItemID] = struct{}{}
 	}
 	if len(existing) > 0 {
 		if _, err := tx.ExecContext(r.Context(),
 			"UPDATE playback_queue_items SET position=position+? WHERE queue_id=?", queuePositionStage, queueID); err != nil {
-			writeQueueError(w, err, "The queue could not be reordered."); return
+			writeQueueError(w, err, "The queue could not be reordered.")
+			return
 		}
 	}
 	for id := range existing {
 		if _, keep := kept[id]; !keep {
 			if _, err := tx.ExecContext(r.Context(),
 				"DELETE FROM playback_queue_items WHERE id=? AND queue_id=?", id, queueID); err != nil {
-				writeQueueError(w, err, "Removed queue items could not be deleted."); return
+				writeQueueError(w, err, "Removed queue items could not be deleted.")
+				return
 			}
 		}
 	}
 	for position, item := range input.Items {
 		if _, err := tx.ExecContext(r.Context(),
 			"UPDATE playback_queue_items SET position=? WHERE id=? AND queue_id=?", position, item.ItemID, queueID); err != nil {
-			writeQueueError(w, err, "The replacement queue order could not be saved."); return
+			writeQueueError(w, err, "The replacement queue order could not be saved.")
+			return
 		}
 	}
-	if err := tx.Commit(); err != nil { writeQueueError(w, err, "The replacement queue could not be saved."); return }
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The replacement queue could not be saved.")
+		return
+	}
 	queue, err := h.loadPlaybackQueue(r.Context(), queueID, session.UserID)
-	if err != nil { writeQueueError(w, err, "The updated queue could not be loaded."); return }
-	setQueueETag(w, newRevision); writeJSON(w, 200, queue)
+	if err != nil {
+		writeQueueError(w, err, "The updated queue could not be loaded.")
+		return
+	}
+	setQueueETag(w, newRevision)
+	writeJSON(w, 200, queue)
 }
 
 func (h *Handler) handlePlaybackQueueItem(w http.ResponseWriter, r *http.Request) {
@@ -1179,26 +1392,46 @@ func activateQueueTx(ctx context.Context, tx *sql.Tx, deviceID, userID, queueID 
 }
 
 func (h *Handler) handleActivatePlaybackQueue(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueWriteSession(w, r, http.MethodPut); if !ok { return }
+	session, ok := h.queueWriteSession(w, r, http.MethodPut)
+	if !ok {
+		return
+	}
 	var input queueActivateRequest
-	if !decodeQueueJSON(w, r, &input) { return }
+	if !decodeQueueJSON(w, r, &input) {
+		return
+	}
 	input.QueueID = strings.TrimSpace(input.QueueID)
-	if input.QueueID == "" { writeAPIError(w, 422, "validation_error", "queue_id is required."); return }
+	if input.QueueID == "" {
+		writeAPIError(w, 422, "validation_error", "queue_id is required.")
+		return
+	}
 	tx, err := h.db.BeginTx(r.Context(), nil)
-	if err != nil { writeQueueError(w, err, "The queue could not be activated."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be activated.")
+		return
+	}
 	defer tx.Rollback()
 	if err := activateQueueTx(r.Context(), tx, session.DeviceID.String, session.UserID, input.QueueID); err != nil {
-		writeQueueError(w, err, "The queue could not be activated."); return
+		writeQueueError(w, err, "The queue could not be activated.")
+		return
 	}
-	if err := tx.Commit(); err != nil { writeQueueError(w, err, "The queue activation could not be saved."); return }
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The queue activation could not be saved.")
+		return
+	}
 	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String, input.QueueID)
-	if err != nil { writeQueueError(w, err, "Playback state could not be loaded."); return }
+	if err != nil {
+		writeQueueError(w, err, "Playback state could not be loaded.")
+		return
+	}
 	queue, err := h.loadPlaybackQueue(r.Context(), state.QueueID, session.UserID)
-	if err != nil { writeQueueError(w, err, "The active queue could not be loaded."); return }
+	if err != nil {
+		writeQueueError(w, err, "The active queue could not be loaded.")
+		return
+	}
 	setQueueETag(w, queue.Revision)
 	writeJSON(w, 200, currentQueueResponse{Queue: queue, PlaybackState: state})
 }
-
 
 func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.queueWriteSession(w, r, http.MethodPut)
