@@ -167,24 +167,33 @@ func catalogLike(v string) string {
 	v = strings.ReplaceAll(v, "_", "\\_")
 	return "%" + v + "%"
 }
+// Catalogue visibility checks are deliberately expressed as nested EXISTS
+// queries. Flat multi-table joins let SQLite start from every indexed audio
+// file for each outer album/artist row, which becomes prohibitively expensive
+// for large libraries. Nested EXISTS keeps each lookup anchored to the
+// currently examined catalogue entity and lets SQLite use the foreign-key
+// indexes along the release -> medium -> track -> file path.
+func catalogVisibleLibrary(alias string) string {
+	return "EXISTS (SELECT 1 FROM libraries l WHERE l.id=" + alias + ".library_id AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?)))"
+}
 func catalogVisibleFile(alias string) string {
-	return "EXISTS (SELECT 1 FROM library_roots lr JOIN libraries l ON l.id=lr.library_id WHERE lr.id=" + alias + ".library_root_id AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?)))"
+	return "EXISTS (SELECT 1 FROM library_roots lr WHERE lr.id=" + alias + ".library_root_id AND " + catalogVisibleLibrary("lr") + ")"
 }
 func catalogVisibleTrack(alias string) string {
-	return "EXISTS (SELECT 1 FROM audio_files af JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE af.release_track_id=" + alias + ".id AND af.scan_status='indexed' AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?)))"
+	return "EXISTS (SELECT 1 FROM audio_files af WHERE af.release_track_id=" + alias + ".id AND af.scan_status='indexed' AND " + catalogVisibleFile("af") + ")"
 }
 func catalogVisibleRelease(alias string) string {
-	return "EXISTS (SELECT 1 FROM release_media rm JOIN release_tracks rt ON rt.medium_id=rm.id JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE rm.release_id=" + alias + ".id AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?)))"
+	return "EXISTS (SELECT 1 FROM release_media rm WHERE rm.release_id=" + alias + ".id AND EXISTS (SELECT 1 FROM release_tracks rt WHERE rt.medium_id=rm.id AND " + catalogVisibleTrack("rt") + "))"
 }
 func catalogVisibleGroup(alias string) string {
-	return "EXISTS (SELECT 1 FROM releases rel JOIN release_media rm ON rm.release_id=rel.id JOIN release_tracks rt ON rt.medium_id=rm.id JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE rel.release_group_id=" + alias + ".id AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?)))"
+	return "EXISTS (SELECT 1 FROM releases rel WHERE rel.release_group_id=" + alias + ".id AND " + catalogVisibleRelease("rel") + ")"
 }
 func catalogVisibleArtist(alias string) string {
 	return "EXISTS (SELECT 1 FROM artist_credit_parts p WHERE p.artist_id=" + alias + ".id AND (" +
-		"EXISTS (SELECT 1 FROM recordings rec JOIN audio_files af ON af.recording_id=rec.id JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE rec.artist_credit_id=p.artist_credit_id AND af.scan_status='indexed' AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?))) OR " +
-		"EXISTS (SELECT 1 FROM release_tracks rt JOIN audio_files af ON af.release_track_id=rt.id JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE rt.artist_credit_id=p.artist_credit_id AND af.scan_status='indexed' AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?))) OR " +
-		"EXISTS (SELECT 1 FROM release_media rm JOIN releases rel ON rel.id=rm.release_id JOIN release_tracks rt ON rt.medium_id=rm.id JOIN audio_files af ON af.release_track_id=rt.id JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE rel.artist_credit_id=p.artist_credit_id AND af.scan_status='indexed' AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?))) OR " +
-		"EXISTS (SELECT 1 FROM release_groups rg JOIN releases rel ON rel.release_group_id=rg.id JOIN release_media rm ON rm.release_id=rel.id JOIN release_tracks rt ON rt.medium_id=rm.id JOIN audio_files af ON af.release_track_id=rt.id JOIN library_roots lr ON lr.id=af.library_root_id JOIN libraries l ON l.id=lr.library_id WHERE rg.artist_credit_id=p.artist_credit_id AND af.scan_status='indexed' AND (l.owner_user_id=? OR EXISTS (SELECT 1 FROM library_access la WHERE la.library_id=l.id AND la.user_id=?)))))"
+		"EXISTS (SELECT 1 FROM recordings rec WHERE rec.artist_credit_id=p.artist_credit_id AND EXISTS (SELECT 1 FROM audio_files af WHERE af.recording_id=rec.id AND af.scan_status='indexed' AND " + catalogVisibleFile("af") + ")) OR " +
+		"EXISTS (SELECT 1 FROM release_tracks rt WHERE rt.artist_credit_id=p.artist_credit_id AND " + catalogVisibleTrack("rt") + ") OR " +
+		"EXISTS (SELECT 1 FROM releases rel WHERE rel.artist_credit_id=p.artist_credit_id AND " + catalogVisibleRelease("rel") + ") OR " +
+		"EXISTS (SELECT 1 FROM release_groups rg WHERE rg.artist_credit_id=p.artist_credit_id AND " + catalogVisibleGroup("rg") + ")))"
 }
 func catalogUsers(args []any, userID string, n int) []any {
 	for i := 0; i < n; i++ {

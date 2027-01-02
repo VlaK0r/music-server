@@ -184,6 +184,58 @@ func TestCatalogueReadAPI(t *testing.T) {
 			t.Fatalf("unexpected artist credit: %+v", credit)
 		}
 	})
+	t.Run("catalogue visibility uses selective indexes", func(t *testing.T) {
+		assertPlanUsesIndexes := func(name, query string, args []any, expectedIndexes ...string) {
+			t.Helper()
+			rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+			if err != nil {
+				t.Fatalf("%s query plan failed: %v", name, err)
+			}
+			defer rows.Close()
+
+			var details strings.Builder
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatalf("%s query plan scan failed: %v", name, err)
+				}
+				details.WriteString(detail)
+				details.WriteByte('\n')
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("%s query plan iteration failed: %v", name, err)
+			}
+
+			plan := details.String()
+			if strings.Contains(plan, "ix_audio_files_codec_container") {
+				t.Fatalf("%s visibility plan scans indexed audio files globally:\n%s", name, plan)
+			}
+			for _, index := range expectedIndexes {
+				if !strings.Contains(plan, index) {
+					t.Fatalf("%s visibility plan does not use %s:\n%s", name, index, plan)
+				}
+			}
+		}
+
+		assertPlanUsesIndexes(
+			"album groups",
+			"SELECT 1 FROM release_groups rg WHERE "+catalogVisibleGroup("rg"),
+			[]any{ownerID, ownerID},
+			"ix_releases_group_date",
+			"ix_release_media_release",
+			"ix_audio_files_release_track",
+		)
+		assertPlanUsesIndexes(
+			"artists",
+			"SELECT 1 FROM artists a WHERE "+catalogVisibleArtist("a"),
+			[]any{ownerID, ownerID, ownerID, ownerID, ownerID, ownerID, ownerID, ownerID},
+			"ix_recordings_artist_credit",
+			"ix_release_tracks_artist_credit",
+			"ix_releases_artist_credit",
+			"ix_release_groups_artist_credit",
+		)
+	})
 	t.Run("catalogue requires authentication", func(t *testing.T) {
 		response := adminTestRequest(t, handler, http.MethodGet, "/api/v1/artists", "", nil)
 		if response.Code != http.StatusUnauthorized {
