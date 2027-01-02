@@ -646,3 +646,63 @@ func TestPlaybackQueueSaveRetriesAfterSwitchingQueues(t *testing.T) {
 		t.Fatalf("save retry changed the active queue: got=%s want=%s", active.Queue.ID, queueB.ID)
 	}
 }
+
+
+func TestPlaybackQueueShuffleCanConsumeLastItem(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const fileA = "60000000-0000-4000-8000-000000000061"
+	insertPlaybackQueueTestFile(t, fixture, fileA, "shuffle-last.mp3")
+
+	createBody, _ := json.Marshal(map[string]any{"items": []map[string]string{{"file_id": fileA}}})
+	created := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createBody)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create queue status=%d body=%s", created.Code, created.Body.String())
+	}
+	var queue playbackQueueDTO
+	if err := json.Unmarshal(created.Body.Bytes(), &queue); err != nil {
+		t.Fatal(err)
+	}
+
+	currentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var current currentQueueResponse
+	if err := json.Unmarshal(currentResponse.Body.Bytes(), &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.PlaybackState.CurrentItemID == nil {
+		t.Fatal("single-item queue has no current item")
+	}
+
+	shuffleStateBody, _ := json.Marshal(map[string]any{
+		"queue_id": queue.ID,
+		"current_item_id": current.PlaybackState.CurrentItemID,
+		"position_ms": 0,
+		"playback_status": "paused",
+		"shuffle_enabled": true,
+		"repeat_mode": "off",
+		"expected_revision": current.PlaybackState.Revision,
+	})
+	shuffleEnabled := adminTestRequest(t, fixture.handler, http.MethodPut,
+		"/api/v1/queue/state", fixture.token, shuffleStateBody)
+	if shuffleEnabled.Code != http.StatusOK {
+		t.Fatalf("enable shuffle status=%d body=%s", shuffleEnabled.Code, shuffleEnabled.Body.String())
+	}
+
+	consumeBody, _ := json.Marshal(map[string]string{
+		"queue_id": queue.ID,
+		"item_id": *current.PlaybackState.CurrentItemID,
+	})
+	consumed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queue/consume", fixture.token, consumeBody,
+		map[string]string{"If-Match": "\"" + strconv.FormatInt(queue.Revision, 10) + "\""})
+	if consumed.Code != http.StatusOK {
+		t.Fatalf("consume final shuffled item status=%d body=%s", consumed.Code, consumed.Body.String())
+	}
+	var result currentQueueResponse
+	if err := json.Unmarshal(consumed.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Queue.ItemCount != 0 || result.PlaybackState.CurrentItemID != nil ||
+		result.PlaybackState.PlaybackStatus != "paused" {
+		t.Fatalf("final item was not consumed cleanly: queue=%+v state=%+v", result.Queue, result.PlaybackState)
+	}
+}
