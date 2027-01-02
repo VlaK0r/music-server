@@ -70,7 +70,7 @@ The data model must distinguish a local audio file from the MusicBrainz entities
 - Keep the current item, playback position, playing/paused state, shuffle, and repeat settings per device and per queue, restoring that state when the device reopens the queue. Repeat behavior and cursor movement are device-local; one device must not unexpectedly control another device's playback.
 - If another device removes this device's current occurrence, the stored cursor may temporarily reference a missing item. On refresh, the client reconciles against its previous local order (including its persisted shuffle order), selects the next surviving occurrence, wraps only for repeat all, resets position, and persists the corrected cursor with the expected device-state revision. If no successor exists, clear the current item and pause; never submit a stale item ID.
 - Use queue revisions to reject stale edits from another device instead of silently overwriting changes.
-- Keep a local Room copy and pending changes on Android so playback and queue editing remain available during network outages; synchronize when connectivity returns.
+- Keep a local Room copy and pending changes on Android so playback and queue editing remain available during network outages; synchronize when connectivity returns. Every queued state/consume outbox operation identifies its queue explicitly and can be synchronized after switching to another queue.
 
 ### Authentication and authorization
 
