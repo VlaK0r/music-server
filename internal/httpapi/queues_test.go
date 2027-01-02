@@ -944,7 +944,6 @@ func TestPlaybackQueueStateUpdateTargetsInactiveQueue(t *testing.T) {
 	}
 }
 
-
 func TestDeletePlaybackQueueRehomesCurrentDeviceAndProtectsOtherDevices(t *testing.T) {
 	fixture := setupAdminTest(t)
 
