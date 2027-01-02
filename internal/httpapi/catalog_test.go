@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,6 +95,124 @@ func TestCatalogueReadAPI(t *testing.T) {
 		})
 	}
 
+	t.Run("catalogue artwork URLs follow every supported artwork source", func(t *testing.T) {
+		handler.artworkDir = t.TempDir()
+		const artworkID = "00000000-0000-4000-8000-000000000140"
+		const artworkPath = "catalog-test.jpg"
+		if err := os.WriteFile(filepath.Join(handler.artworkDir, artworkPath), []byte("test artwork"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO artwork_assets(id,sha256,mime_type,file_size_bytes,cache_relative_path) VALUES(?,?,?,?,?)`,
+			artworkID, strings.Repeat("a", 64), "image/jpeg", int64(12), artworkPath); err != nil {
+			t.Fatal(err)
+		}
+
+		assertURLs := func() {
+			t.Helper()
+			wantGroupURL := "/api/v1/album-groups/" + groupID + "/artwork"
+			wantReleaseURL := "/api/v1/releases/" + releaseID + "/artwork"
+
+			groupListResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/album-groups", login.AccessToken, nil)
+			var groupPage catalogPage[catalogAlbumGroup]
+			if err := json.Unmarshal(groupListResponse.Body.Bytes(), &groupPage); err != nil {
+				t.Fatal(err)
+			}
+			if groupListResponse.Code != http.StatusOK || len(groupPage.Items) != 1 || groupPage.Items[0].ArtworkURL == nil || *groupPage.Items[0].ArtworkURL != wantGroupURL {
+				t.Fatalf("unexpected album-group list artwork: status=%d body=%s", groupListResponse.Code, groupListResponse.Body.String())
+			}
+
+			groupDetailResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/album-groups/"+groupID, login.AccessToken, nil)
+			var groupDetail catalogAlbumGroup
+			if err := json.Unmarshal(groupDetailResponse.Body.Bytes(), &groupDetail); err != nil {
+				t.Fatal(err)
+			}
+			if groupDetailResponse.Code != http.StatusOK || groupDetail.ArtworkURL == nil || *groupDetail.ArtworkURL != wantGroupURL {
+				t.Fatalf("unexpected album-group detail artwork: status=%d body=%s", groupDetailResponse.Code, groupDetailResponse.Body.String())
+			}
+
+			releaseListResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/releases", login.AccessToken, nil)
+			var releasePage catalogPage[catalogRelease]
+			if err := json.Unmarshal(releaseListResponse.Body.Bytes(), &releasePage); err != nil {
+				t.Fatal(err)
+			}
+			if releaseListResponse.Code != http.StatusOK || len(releasePage.Items) != 1 || releasePage.Items[0].ArtworkURL == nil || *releasePage.Items[0].ArtworkURL != wantReleaseURL {
+				t.Fatalf("unexpected release list artwork: status=%d body=%s", releaseListResponse.Code, releaseListResponse.Body.String())
+			}
+
+			releaseDetailResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/releases/"+releaseID, login.AccessToken, nil)
+			var releaseDetail struct {
+				ArtworkURL *string `json:"artwork_url"`
+			}
+			if err := json.Unmarshal(releaseDetailResponse.Body.Bytes(), &releaseDetail); err != nil {
+				t.Fatal(err)
+			}
+			if releaseDetailResponse.Code != http.StatusOK || releaseDetail.ArtworkURL == nil || *releaseDetail.ArtworkURL != wantReleaseURL {
+				t.Fatalf("unexpected release detail artwork: status=%d body=%s", releaseDetailResponse.Code, releaseDetailResponse.Body.String())
+			}
+
+			searchResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/search?q=Test&types=album_group,release", login.AccessToken, nil)
+			var searchPage catalogPage[catalogSearchResult]
+			if err := json.Unmarshal(searchResponse.Body.Bytes(), &searchPage); err != nil {
+				t.Fatal(err)
+			}
+			if searchResponse.Code != http.StatusOK || len(searchPage.Items) != 2 {
+				t.Fatalf("unexpected search response: status=%d body=%s", searchResponse.Code, searchResponse.Body.String())
+			}
+			for _, item := range searchPage.Items {
+				want := wantGroupURL
+				if item.ResourceType == "release" {
+					want = wantReleaseURL
+				}
+				if item.ArtworkURL == nil || *item.ArtworkURL != want {
+					t.Fatalf("unexpected %s search artwork URL: %+v", item.ResourceType, item)
+				}
+			}
+		}
+
+		// With no linked asset, the catalogue must keep artwork_url null.
+		noArtworkResponse := adminTestRequest(t, handler, http.MethodGet, "/api/v1/album-groups", login.AccessToken, nil)
+		var noArtworkPage catalogPage[catalogAlbumGroup]
+		if err := json.Unmarshal(noArtworkResponse.Body.Bytes(), &noArtworkPage); err != nil {
+			t.Fatal(err)
+		}
+		if noArtworkResponse.Code != http.StatusOK || len(noArtworkPage.Items) != 1 || noArtworkPage.Items[0].ArtworkURL != nil {
+			t.Fatalf("expected no artwork URL before an asset is linked: status=%d body=%s", noArtworkResponse.Code, noArtworkResponse.Body.String())
+		}
+
+		// Direct release-group artwork is used by both group and release URLs.
+		if _, err := db.Exec(`INSERT INTO release_group_artwork(release_group_id,artwork_id,source,position) VALUES(?,?,?,?)`, groupID, artworkID, "local", 0); err != nil {
+			t.Fatal(err)
+		}
+		assertURLs()
+		for _, path := range []string{
+			"/api/v1/album-groups/" + groupID + "/artwork",
+			"/api/v1/releases/" + releaseID + "/artwork",
+		} {
+			response := adminTestRequest(t, handler, http.MethodGet, path, login.AccessToken, nil)
+			if response.Code != http.StatusOK || response.Body.String() != "test artwork" {
+				t.Fatalf("artwork endpoint %s status=%d body=%q", path, response.Code, response.Body.String())
+			}
+		}
+		if _, err := db.Exec("DELETE FROM release_group_artwork WHERE release_group_id=? AND artwork_id=?", groupID, artworkID); err != nil {
+			t.Fatal(err)
+		}
+
+		// Release artwork is also exposed as the album-group fallback.
+		if _, err := db.Exec(`INSERT INTO release_artwork(release_id,artwork_id,source,position) VALUES(?,?,?,?)`, releaseID, artworkID, "local", 0); err != nil {
+			t.Fatal(err)
+		}
+		assertURLs()
+		if _, err := db.Exec("DELETE FROM release_artwork WHERE release_id=? AND artwork_id=?", releaseID, artworkID); err != nil {
+			t.Fatal(err)
+		}
+
+		// Embedded audio-file artwork is the final fallback for both endpoints.
+		if _, err := db.Exec(`INSERT INTO audio_file_artwork(audio_file_id,artwork_id,artwork_type,position) VALUES(?,?,?,?)`, fileID, artworkID, "front", 0); err != nil {
+			t.Fatal(err)
+		}
+		assertURLs()
+	})
+	
 	t.Run("catalogue is scoped to owned and shared libraries", func(t *testing.T) {
 		var passwordHash string
 		if err := db.QueryRow("SELECT password_hash FROM users WHERE id=?", ownerID).Scan(&passwordHash); err != nil {

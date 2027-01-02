@@ -189,6 +189,22 @@ func catalogVisibleRelease(alias string) string {
 func catalogVisibleGroup(alias string) string {
 	return "EXISTS (SELECT 1 FROM releases rel WHERE rel.release_group_id=" + alias + ".id AND " + catalogVisibleRelease("rel") + ")"
 }
+func catalogAlbumGroupArtworkURLExpression(alias string) string {
+	return "CASE WHEN " +
+		"EXISTS (SELECT 1 FROM release_group_artwork rga JOIN artwork_assets a ON a.id=rga.artwork_id WHERE rga.release_group_id=" + alias + ".id) OR " +
+		"EXISTS (SELECT 1 FROM releases rel JOIN release_artwork ra ON ra.release_id=rel.id JOIN artwork_assets a ON a.id=ra.artwork_id WHERE rel.release_group_id=" + alias + ".id AND " + catalogVisibleRelease("rel") + ") OR " +
+		"EXISTS (SELECT 1 FROM releases rel JOIN release_media rm ON rm.release_id=rel.id JOIN release_tracks rt ON rt.medium_id=rm.id JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' JOIN audio_file_artwork faa ON faa.audio_file_id=af.id JOIN artwork_assets a ON a.id=faa.artwork_id WHERE rel.release_group_id=" + alias + ".id AND " + catalogVisibleFile("af") + ") " +
+		"THEN '/api/v1/album-groups/' || " + alias + ".id || '/artwork' ELSE NULL END"
+}
+
+func catalogReleaseArtworkURLExpression(alias string) string {
+	return "CASE WHEN " +
+		"EXISTS (SELECT 1 FROM release_artwork ra JOIN artwork_assets a ON a.id=ra.artwork_id WHERE ra.release_id=" + alias + ".id) OR " +
+		"EXISTS (SELECT 1 FROM release_group_artwork rga JOIN artwork_assets a ON a.id=rga.artwork_id WHERE rga.release_group_id=" + alias + ".release_group_id) OR " +
+		"EXISTS (SELECT 1 FROM release_media rm JOIN release_tracks rt ON rt.medium_id=rm.id JOIN audio_files af ON af.release_track_id=rt.id AND af.scan_status='indexed' JOIN audio_file_artwork faa ON faa.audio_file_id=af.id JOIN artwork_assets a ON a.id=faa.artwork_id WHERE rm.release_id=" + alias + ".id AND " + catalogVisibleFile("af") + ") " +
+		"THEN '/api/v1/releases/' || " + alias + ".id || '/artwork' ELSE NULL END"
+}
+
 func catalogVisibleArtist(alias string) string {
 	return "EXISTS (SELECT 1 FROM artist_credit_parts p WHERE p.artist_id=" + alias + ".id AND (" +
 		"EXISTS (SELECT 1 FROM recordings rec WHERE rec.artist_credit_id=p.artist_credit_id AND EXISTS (SELECT 1 FROM audio_files af WHERE af.recording_id=rec.id AND af.scan_status='indexed' AND " + catalogVisibleFile("af") + ")) OR " +
@@ -474,7 +490,8 @@ func (h *Handler) handleCatalogAlbumGroups(w http.ResponseWriter, r *http.Reques
 		sortExpr = "(SELECT MIN(release_date_text) FROM releases rel WHERE rel.release_group_id=rg.id)"
 	}
 	args = append(args, limit, offset)
-	rows, err := h.db.QueryContext(r.Context(), "SELECT rg.id,rg.musicbrainz_releasegroup_mbid,rg.title,rg.artist_credit_id,rg.primary_type,rg.identity_status,rg.disambiguation,(SELECT COUNT(*) FROM releases rel WHERE rel.release_group_id=rg.id) FROM release_groups rg WHERE "+where+" ORDER BY "+sortExpr+" "+order+",rg.id LIMIT ? OFFSET ?", args...)
+	queryArgs := append(catalogUsers(nil, s.UserID, 2), args...)
+	rows, err := h.db.QueryContext(r.Context(), "SELECT rg.id,rg.musicbrainz_releasegroup_mbid,rg.title,rg.artist_credit_id,rg.primary_type,rg.identity_status,rg.disambiguation,(SELECT COUNT(*) FROM releases rel WHERE rel.release_group_id=rg.id),"+catalogAlbumGroupArtworkURLExpression("rg")+" FROM release_groups rg WHERE "+where+" ORDER BY "+sortExpr+" "+order+",rg.id LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		writeAPIError(w, 500, "internal_error", "Album groups could not be loaded")
 		return
@@ -483,14 +500,15 @@ func (h *Handler) handleCatalogAlbumGroups(w http.ResponseWriter, r *http.Reques
 	items := make([]catalogAlbumGroup, 0)
 	for rows.Next() {
 		var x catalogAlbumGroup
-		var mbid, cid, pt, d sql.NullString
-		if err := rows.Scan(&x.ID, &mbid, &x.Title, &cid, &pt, &x.IdentityStatus, &d, &x.ReleaseCount); err != nil {
+		var mbid, cid, pt, d, artwork sql.NullString
+		if err := rows.Scan(&x.ID, &mbid, &x.Title, &cid, &pt, &x.IdentityStatus, &d, &x.ReleaseCount, &artwork); err != nil {
 			writeAPIError(w, 500, "internal_error", "Album groups could not be loaded")
 			return
 		}
 		x.MBID = catalogPtrString(mbid)
 		x.PrimaryType = catalogPtrString(pt)
 		x.Disambiguation = catalogPtrString(d)
+		x.ArtworkURL = catalogPtrString(artwork)
 		x.SecondaryTypes = make([]string, 0)
 		x.ArtistCredit, err = h.catalogCredit(r, cid)
 		if err != nil {
@@ -534,8 +552,9 @@ func (h *Handler) handleCatalogAlbumGroup(w http.ResponseWriter, r *http.Request
 	}
 	id := r.PathValue("albumGroupId")
 	var x catalogAlbumGroup
-	var mbid, cid, pt, d sql.NullString
-	err := h.db.QueryRowContext(r.Context(), "SELECT rg.id,rg.musicbrainz_releasegroup_mbid,rg.title,rg.artist_credit_id,rg.primary_type,rg.identity_status,rg.disambiguation,(SELECT COUNT(*) FROM releases rel WHERE rel.release_group_id=rg.id) FROM release_groups rg WHERE rg.id=? AND "+catalogVisibleGroup("rg"), id, s.UserID, s.UserID).Scan(&x.ID, &mbid, &x.Title, &cid, &pt, &x.IdentityStatus, &d, &x.ReleaseCount)
+	var mbid, cid, pt, d, artwork sql.NullString
+	queryArgs := append(catalogUsers(nil, s.UserID, 2), id, s.UserID, s.UserID)
+	err := h.db.QueryRowContext(r.Context(), "SELECT rg.id,rg.musicbrainz_releasegroup_mbid,rg.title,rg.artist_credit_id,rg.primary_type,rg.identity_status,rg.disambiguation,(SELECT COUNT(*) FROM releases rel WHERE rel.release_group_id=rg.id),"+catalogAlbumGroupArtworkURLExpression("rg")+" FROM release_groups rg WHERE rg.id=? AND "+catalogVisibleGroup("rg"), queryArgs...).Scan(&x.ID, &mbid, &x.Title, &cid, &pt, &x.IdentityStatus, &d, &x.ReleaseCount, &artwork)
 	if err == sql.ErrNoRows {
 		writeAPIError(w, 404, "not_found", "Album group was not found")
 		return
@@ -547,6 +566,7 @@ func (h *Handler) handleCatalogAlbumGroup(w http.ResponseWriter, r *http.Request
 	x.MBID = catalogPtrString(mbid)
 	x.PrimaryType = catalogPtrString(pt)
 	x.Disambiguation = catalogPtrString(d)
+	x.ArtworkURL = catalogPtrString(artwork)
 	x.SecondaryTypes = make([]string, 0)
 	x.ArtistCredit, err = h.catalogCredit(r, cid)
 	if err != nil {
@@ -608,7 +628,8 @@ func (h *Handler) handleCatalogReleases(w http.ResponseWriter, r *http.Request) 
 		sortExpr = "COALESCE(rel.release_date_text,'')"
 	}
 	args = append(args, limit, offset)
-	rows, err := h.db.QueryContext(r.Context(), "SELECT rel.id,rel.release_group_id,rel.musicbrainz_release_mbid,rel.title,rel.artist_credit_id,rel.release_date_text,rel.country_code,rel.status,rel.barcode,rel.packaging,rel.disambiguation,rel.identity_status FROM releases rel WHERE "+where+" ORDER BY "+sortExpr+" "+order+",rel.id LIMIT ? OFFSET ?", args...)
+	queryArgs := append(catalogUsers(nil, s.UserID, 1), args...)
+	rows, err := h.db.QueryContext(r.Context(), "SELECT rel.id,rel.release_group_id,rel.musicbrainz_release_mbid,rel.title,rel.artist_credit_id,rel.release_date_text,rel.country_code,rel.status,rel.barcode,rel.packaging,rel.disambiguation,rel.identity_status,"+catalogReleaseArtworkURLExpression("rel")+" FROM releases rel WHERE "+where+" ORDER BY "+sortExpr+" "+order+",rel.id LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		writeAPIError(w, 500, "internal_error", "Releases could not be loaded")
 		return
@@ -643,8 +664,8 @@ func (h *Handler) handleCatalogReleases(w http.ResponseWriter, r *http.Request) 
 }
 func scanCatalogRelease(rows *sql.Rows) (catalogRelease, error) {
 	var x catalogRelease
-	var mbid, cid, date, country, status, barcode, packaging, d sql.NullString
-	err := rows.Scan(&x.ID, &x.AlbumGroupID, &mbid, &x.Title, &cid, &date, &country, &status, &barcode, &packaging, &d, &x.IdentityStatus)
+	var mbid, cid, date, country, status, barcode, packaging, d, artwork sql.NullString
+	err := rows.Scan(&x.ID, &x.AlbumGroupID, &mbid, &x.Title, &cid, &date, &country, &status, &barcode, &packaging, &d, &x.IdentityStatus, &artwork)
 	x.MBID = catalogPtrString(mbid)
 	x.ReleaseDate = catalogPtrString(date)
 	x.CountryCode = catalogPtrString(country)
@@ -652,6 +673,7 @@ func scanCatalogRelease(rows *sql.Rows) (catalogRelease, error) {
 	x.Barcode = catalogPtrString(barcode)
 	x.Packaging = catalogPtrString(packaging)
 	x.Disambiguation = catalogPtrString(d)
+	x.ArtworkURL = catalogPtrString(artwork)
 	return x, err
 }
 func (h *Handler) handleCatalogRelease(w http.ResponseWriter, r *http.Request) {
@@ -660,8 +682,9 @@ func (h *Handler) handleCatalogRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var x catalogRelease
-	var mbid, cid, date, country, status, barcode, packaging, d sql.NullString
-	err := h.db.QueryRowContext(r.Context(), "SELECT rel.id,rel.release_group_id,rel.musicbrainz_release_mbid,rel.title,rel.artist_credit_id,rel.release_date_text,rel.country_code,rel.status,rel.barcode,rel.packaging,rel.disambiguation,rel.identity_status FROM releases rel WHERE rel.id=? AND "+catalogVisibleRelease("rel"), r.PathValue("releaseId"), s.UserID, s.UserID).Scan(&x.ID, &x.AlbumGroupID, &mbid, &x.Title, &cid, &date, &country, &status, &barcode, &packaging, &d, &x.IdentityStatus)
+	var mbid, cid, date, country, status, barcode, packaging, d, artwork sql.NullString
+	queryArgs := append(catalogUsers(nil, s.UserID, 1), r.PathValue("releaseId"), s.UserID, s.UserID)
+	err := h.db.QueryRowContext(r.Context(), "SELECT rel.id,rel.release_group_id,rel.musicbrainz_release_mbid,rel.title,rel.artist_credit_id,rel.release_date_text,rel.country_code,rel.status,rel.barcode,rel.packaging,rel.disambiguation,rel.identity_status,"+catalogReleaseArtworkURLExpression("rel")+" FROM releases rel WHERE rel.id=? AND "+catalogVisibleRelease("rel"), queryArgs...).Scan(&x.ID, &x.AlbumGroupID, &mbid, &x.Title, &cid, &date, &country, &status, &barcode, &packaging, &d, &x.IdentityStatus, &artwork)
 	if err == sql.ErrNoRows {
 		writeAPIError(w, 404, "not_found", "Release was not found")
 		return
@@ -677,6 +700,7 @@ func (h *Handler) handleCatalogRelease(w http.ResponseWriter, r *http.Request) {
 	x.Barcode = catalogPtrString(barcode)
 	x.Packaging = catalogPtrString(packaging)
 	x.Disambiguation = catalogPtrString(d)
+	x.ArtworkURL = catalogPtrString(artwork)
 	x.ArtistCredit, err = h.catalogCredit(r, cid)
 	if err != nil {
 		writeAPIError(w, 500, "internal_error", "Release credit could not be loaded")
@@ -1178,10 +1202,12 @@ func (h *Handler) handleCatalogSearch(w http.ResponseWriter, r *http.Request) {
 		add("SELECT 'artist' AS resource_type,a.id AS id,a.name AS title,NULL AS subtitle,NULL AS artwork_url FROM artists a WHERE "+catalogVisibleArtist("a")+" AND a.name LIKE ? ESCAPE '\\'", 4, p)
 	}
 	if types["album_group"] {
-		add("SELECT 'album_group' AS resource_type,rg.id AS id,rg.title AS title,(SELECT ac.display_name FROM artist_credits ac WHERE ac.id=rg.artist_credit_id) AS subtitle,NULL AS artwork_url FROM release_groups rg WHERE "+catalogVisibleGroup("rg")+" AND rg.title LIKE ? ESCAPE '\\'", 1, p)
+		args = catalogUsers(args, s.UserID, 2)
+		add("SELECT 'album_group' AS resource_type,rg.id AS id,rg.title AS title,(SELECT ac.display_name FROM artist_credits ac WHERE ac.id=rg.artist_credit_id) AS subtitle,"+catalogAlbumGroupArtworkURLExpression("rg")+" AS artwork_url FROM release_groups rg WHERE "+catalogVisibleGroup("rg")+" AND rg.title LIKE ? ESCAPE '\\'", 1, p)
 	}
 	if types["release"] {
-		add("SELECT 'release' AS resource_type,rel.id AS id,rel.title AS title,(SELECT ac.display_name FROM artist_credits ac WHERE ac.id=rel.artist_credit_id) AS subtitle,NULL AS artwork_url FROM releases rel WHERE "+catalogVisibleRelease("rel")+" AND rel.title LIKE ? ESCAPE '\\'", 1, p)
+		args = catalogUsers(args, s.UserID, 1)
+		add("SELECT 'release' AS resource_type,rel.id AS id,rel.title AS title,(SELECT ac.display_name FROM artist_credits ac WHERE ac.id=rel.artist_credit_id) AS subtitle,"+catalogReleaseArtworkURLExpression("rel")+" AS artwork_url FROM releases rel WHERE "+catalogVisibleRelease("rel")+" AND rel.title LIKE ? ESCAPE '\\'", 1, p)
 	}
 	if types["track"] {
 		add("SELECT 'track' AS resource_type,rt.id AS id,rt.title AS title,(SELECT rel.title FROM release_media rm JOIN releases rel ON rel.id=rm.release_id WHERE rm.id=rt.medium_id) AS subtitle,NULL AS artwork_url FROM release_tracks rt WHERE "+catalogVisibleTrack("rt")+" AND rt.title LIKE ? ESCAPE '\\'", 1, p)
