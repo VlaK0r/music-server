@@ -57,7 +57,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if !foundOld { t.Fatalf("previous automatic queue %s was lost", oldAutomaticQueueID) }
 
 	// Manual save supplies the name and upgrades the active queue in place.
-	saveBody, _ := json.Marshal(map[string]string{"name":"Road trip"})
+	saveBody, _ := json.Marshal(map[string]string{"queue_id":queue.ID,"name":"Road trip"})
 	saveReq := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/save", fixture.token, saveBody, map[string]string{"If-Match": "\"1\""})
 	if saveReq.Code != http.StatusOK { t.Fatalf("save queue status=%d body=%s", saveReq.Code, saveReq.Body.String()) }
 	if err := json.Unmarshal(saveReq.Body.Bytes(), &queue); err != nil { t.Fatal(err) }
@@ -581,4 +581,68 @@ func reorderIDFromJSON(t *testing.T, payload []byte, index int) string {
 	if err := json.Unmarshal(payload, &body); err != nil { t.Fatal(err) }
 	if index < 0 || index >= len(body.Items) { t.Fatalf("reorder index %d out of range", index) }
 	return body.Items[index].ItemID
+}
+
+
+func TestPlaybackQueueSaveRetriesAfterSwitchingQueues(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000051"
+		fileB = "60000000-0000-4000-8000-000000000052"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "save-a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "save-b.mp3")
+
+	createA, _ := json.Marshal(map[string]any{"items": []map[string]string{{"file_id": fileA}}})
+	createdA := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createA)
+	if createdA.Code != http.StatusCreated {
+		t.Fatalf("create first queue status=%d body=%s", createdA.Code, createdA.Body.String())
+	}
+	var queueA playbackQueueDTO
+	if err := json.Unmarshal(createdA.Body.Bytes(), &queueA); err != nil {
+		t.Fatal(err)
+	}
+
+	saveBody, _ := json.Marshal(map[string]string{"queue_id": queueA.ID, "name": "Evening"})
+	saveHeader := "\"" + strconv.FormatInt(queueA.Revision, 10) + "\""
+	saved := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/save",
+		fixture.token, saveBody, map[string]string{"If-Match": saveHeader})
+	if saved.Code != http.StatusOK {
+		t.Fatalf("save first queue status=%d body=%s", saved.Code, saved.Body.String())
+	}
+
+	createB, _ := json.Marshal(map[string]any{"items": []map[string]string{{"file_id": fileB}}})
+	createdB := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createB)
+	if createdB.Code != http.StatusCreated {
+		t.Fatalf("create second queue status=%d body=%s", createdB.Code, createdB.Body.String())
+	}
+	var queueB playbackQueueDTO
+	if err := json.Unmarshal(createdB.Body.Bytes(), &queueB); err != nil {
+		t.Fatal(err)
+	}
+
+	// Saving the same queue/name again acknowledges the lost response even
+	// with the stale ETag, and does not change the active queue pointer.
+	replayed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/save",
+		fixture.token, saveBody, map[string]string{"If-Match": saveHeader})
+	if replayed.Code != http.StatusOK {
+		t.Fatalf("save retry status=%d body=%s", replayed.Code, replayed.Body.String())
+	}
+	var replayedQueue playbackQueueDTO
+	if err := json.Unmarshal(replayed.Body.Bytes(), &replayedQueue); err != nil {
+		t.Fatal(err)
+	}
+	if replayedQueue.ID != queueA.ID || replayedQueue.Kind != "saved" ||
+		replayedQueue.Name == nil || *replayedQueue.Name != "Evening" {
+		t.Fatalf("save retry did not acknowledge the named queue: %+v", replayedQueue)
+	}
+
+	activeResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var active currentQueueResponse
+	if err := json.Unmarshal(activeResponse.Body.Bytes(), &active); err != nil {
+		t.Fatal(err)
+	}
+	if active.Queue.ID != queueB.ID {
+		t.Fatalf("save retry changed the active queue: got=%s want=%s", active.Queue.ID, queueB.ID)
+	}
 }
