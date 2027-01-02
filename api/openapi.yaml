@@ -1157,7 +1157,14 @@ paths:
       description: |
         The state is scoped to a device and queue. Reopening a queue restores that device's
         saved cursor; updates never change playback position on another device.
-        expected_revision must match the latest state revision returned for this device/queue pair. Browser clients must send X-CSRF-Token.
+        Natural completion under repeat one restarts the same occurrence. Under repeat all,
+        the client advances and wraps through its persisted linear/shuffle order by updating
+        this device's state without consuming shared queue entries. With repeat off, natural
+        completion calls /queue/consume; explicit Next always calls /queue/consume regardless
+        of repeat mode. If another device deletes the current occurrence, the client refreshes
+        queue items, reconciles using its previous local order, and writes a valid current item
+        (or null/paused when no successor exists). expected_revision must match the latest
+        state revision returned for this device/queue pair. Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
         - webSession: []
@@ -1188,12 +1195,16 @@ paths:
       description: |
         Removes one queue-item ID from the shared mutable queue and advances
         the requesting device's cursor when it was pointing at that occurrence.
-        Other devices keep their independent playback state. When this device has
-        shuffle enabled, the client must send next_item_id selected from its
-        device-local shuffle order; the server validates that it is another item
-        in the current queue. Without shuffle, next_item_id is optional and the
-        server otherwise selects the next item in queue order. Requires If-Match
-        with the current queue revision. Browser clients must send X-CSRF-Token.
+        Other devices keep their independent playback state and may need to
+        reconcile a cursor whose item was removed. Use this operation for natural
+        completion only when repeat is off, and for every explicit Next action.
+        Repeat-one and repeat-all natural completion update only the requesting
+        device's state via /queue/state, leaving shared queue contents unchanged.
+        When shuffle is enabled, next_item_id must be selected from this device's
+        persisted shuffle order; the server validates that it is another item in
+        the current queue. Without shuffle, next_item_id is optional and the server
+        otherwise selects the next item in queue order. Requires If-Match with the
+        current queue revision. Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
         - webSession: []
