@@ -903,10 +903,8 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 		input.Items[i].ItemID = strings.TrimSpace(item.ItemID)
 		item.ItemID = input.Items[i].ItemID
 		if item.ItemID == "" {
-			id, idErr := database.NewID()
-			if idErr != nil { writeQueueError(w, idErr, "Queue item IDs could not be generated."); return }
-			newIDs[i] = id
-			continue
+			writeAPIError(w, 422, "item_id_required", "New queue occurrences must be added with POST using a client-generated item_id. PUT only reorders or retains existing occurrences.")
+			return
 		}
 		item.ItemID = strings.TrimSpace(item.ItemID)
 		old, found := existing[item.ItemID]
@@ -917,11 +915,8 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 			writeAPIError(w, 422, "duplicate_item_id", "An item_id may appear only once. Duplicate files use separate queue-item IDs."); return
 		}
 		kept[item.ItemID] = struct{}{}
-		newIDs[i] = item.ItemID
 	}
-	oldIDs := make([]string, 0, len(existing))
-	for id := range existing { oldIDs = append(oldIDs, id) }
-	if len(oldIDs) > 0 {
+	if len(existing) > 0 {
 		if _, err := tx.ExecContext(r.Context(),
 			"UPDATE playback_queue_items SET position=position+? WHERE queue_id=?", queuePositionStage, queueID); err != nil {
 			writeQueueError(w, err, "The queue could not be reordered."); return
@@ -936,13 +931,7 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 		}
 	}
 	for position, item := range input.Items {
-		if item.ItemID == "" {
-			if _, err := tx.ExecContext(r.Context(), `
-				INSERT INTO playback_queue_items(id,queue_id,audio_file_id,position) VALUES(?,?,?,?)
-			`, newIDs[position], queueID, item.FileID, position); err != nil {
-				writeQueueError(w, err, "The replacement queue items could not be saved."); return
-			}
-		} else if _, err := tx.ExecContext(r.Context(),
+		if _, err := tx.ExecContext(r.Context(),
 			"UPDATE playback_queue_items SET position=? WHERE id=? AND queue_id=?", position, item.ItemID, queueID); err != nil {
 			writeQueueError(w, err, "The replacement queue order could not be saved."); return
 		}
