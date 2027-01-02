@@ -1299,7 +1299,7 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		writeQueueError(w, err, "Playback state could not be loaded.")
 		return
 	}
-		tx, err := h.db.BeginTx(r.Context(), nil)
+	tx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeQueueError(w, err, "The completed item could not be consumed.")
 		return
@@ -1377,7 +1377,7 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 			}
 		}
 		if !found {
-			writeAPIError(w, 422, "invalid_next_item", "next_item_id must identify another occurrence that is still in the active queue.")
+			writeAPIError(w, 422, "invalid_next_item", "next_item_id must identify another occurrence that is still in the specified queue.")
 			return
 		}
 		nextItemID = input.NextItemID
