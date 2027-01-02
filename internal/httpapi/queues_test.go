@@ -491,6 +491,16 @@ func TestPlaybackQueueConsumeRetryIsIdempotentAfterSwitchingQueues(t *testing.T)
 	if changed.Code != http.StatusConflict {
 		t.Fatalf("consume ID reused with a different successor status=%d body=%s", changed.Code, changed.Body.String())
 	}
+
+	crossQueueReuse, _ := json.Marshal(map[string]string{
+		"queue_id": otherQueue.ID,
+		"item_id": *current.PlaybackState.CurrentItemID,
+	})
+	crossQueue := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
+		fixture.token, crossQueueReuse, map[string]string{"If-Match": revisionHeader})
+	if crossQueue.Code != http.StatusConflict {
+		t.Fatalf("consume item_id reused for a different queue status=%d body=%s", crossQueue.Code, crossQueue.Body.String())
+	}
 }
 
 
