@@ -39,7 +39,7 @@ go run ./cmd/music-server version
 
 ## Playback queue persistence
 
-Migration `0009_playback_queues.sql` adds shared mutable queue records and ordered queue occurrences, plus one active-queue pointer per device and a separate playback-state row for each device/queue pair. Queue items reference indexed audio files; queue revisions support optimistic concurrency. The old playlist tables from the initial schema are retained only for migration compatibility and are not used by the API or clients.
+Migration `0009_playback_queues.sql` adds shared mutable queue records and ordered queue occurrences, plus one active-queue pointer per device and a separate playback-state row for each device/queue pair. Queue items reference indexed audio files; queue revisions support optimistic concurrency. Migration `0010_playback_queue_item_mutations.sql` stores durable receipts for client-generated queue-item IDs so a retried add cannot create a duplicate or resurrect an occurrence that has since been removed. Migration `0011_playback_queue_item_consumptions.sql` records completed consume operations so a response-lost retry cannot consume a second item. The old playlist tables from the initial schema are retained only for migration compatibility and are not used by the API or clients.
 
 ## Migration policy
 
