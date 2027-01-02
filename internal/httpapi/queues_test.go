@@ -63,7 +63,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if queue.Kind != "saved" || queue.Name == nil || *queue.Name != "Road trip" { t.Fatalf("manual name not applied: %+v", queue) }
 
 	// Mutating the named queue changes the same queue and preserves duplicates.
-	addBody, _ := json.Marshal(map[string]any{"file_id":fileC})
+	addBody, _ := json.Marshal(map[string]any{"item_id":"60000000-0000-4000-8000-000000000004","file_id":fileC})
 	added := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
 		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":"\"2\""})
 	if added.Code != http.StatusCreated { t.Fatalf("add queue item status=%d body=%s", added.Code, added.Body.String()) }
@@ -71,18 +71,41 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if err := json.Unmarshal(added.Body.Bytes(), &addedItem); err != nil { t.Fatal(err) }
 	if addedItem.File.ID != fileC || addedItem.Position != 3 { t.Fatalf("unexpected added item: %+v", addedItem) }
 
-	// Consuming the currently playing occurrence removes that occurrence only.
+	// Shuffle selection is device-local: the client supplies the next item from
+	// its shuffle order, and the server validates it rather than using queue order.
 	beforeConsume := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
 	var current currentQueueResponse
 	if err := json.Unmarshal(beforeConsume.Body.Bytes(), &current); err != nil { t.Fatal(err) }
 	if current.PlaybackState.CurrentItemID == nil { t.Fatal("initial current item is missing") }
-	consumeBody, _ := json.Marshal(map[string]string{"item_id":*current.PlaybackState.CurrentItemID})
+	shuffleStateBody, _ := json.Marshal(map[string]any{
+		"current_item_id": current.PlaybackState.CurrentItemID,
+		"position_ms": 0, "playback_status": "paused",
+		"shuffle_enabled": true, "repeat_mode": current.PlaybackState.RepeatMode,
+		"expected_revision": current.PlaybackState.Revision,
+	})
+	shuffleState := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, shuffleStateBody)
+	if shuffleState.Code != http.StatusOK { t.Fatalf("enable shuffle status=%d body=%s", shuffleState.Code, shuffleState.Body.String()) }
+	consumeBody, _ := json.Marshal(map[string]string{
+		"item_id": *current.PlaybackState.CurrentItemID,
+		"next_item_id": addedItem.ID,
+	})
 	consumed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
 		fixture.token, consumeBody, map[string]string{"If-Match":"\"3\""})
 	if consumed.Code != http.StatusOK { t.Fatalf("consume item status=%d body=%s", consumed.Code, consumed.Body.String()) }
 	if err := json.Unmarshal(consumed.Body.Bytes(), &current); err != nil { t.Fatal(err) }
 	if current.Queue.ItemCount != 3 { t.Fatalf("consuming one occurrence left %d items, want 3", current.Queue.ItemCount) }
-	if current.PlaybackState.CurrentItemID == nil { t.Fatal("next item should become current after consume") }
+	if current.PlaybackState.CurrentItemID == nil || *current.PlaybackState.CurrentItemID != addedItem.ID {
+		t.Fatalf("shuffle-selected next item was not preserved: current=%v want=%s", current.PlaybackState.CurrentItemID, addedItem.ID)
+	}
+
+	// A retry with the old ETag returns the already-created occurrence instead
+	// of creating a duplicate after a lost response.
+	replayed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":"\"3\""})
+	if replayed.Code != http.StatusOK { t.Fatalf("idempotent add replay status=%d body=%s", replayed.Code, replayed.Body.String()) }
+	var replayedItem playbackQueueItemDTO
+	if err := json.Unmarshal(replayed.Body.Bytes(), &replayedItem); err != nil { t.Fatal(err) }
+	if replayedItem.ID != addedItem.ID { t.Fatalf("idempotent replay returned item %s, want %s", replayedItem.ID, addedItem.ID) }
 
 	itemsResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
 		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
@@ -136,8 +159,9 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	}
 
 	// Editing the shared queue from device two is visible on device one.
+	secondAddBody, _ := json.Marshal(map[string]any{"item_id":"60000000-0000-4000-8000-000000000005","file_id":fileC})
 	secondAdd := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
-		"/api/v1/queues/"+queue.ID+"/items", secondLogin.AccessToken, addBody, map[string]string{"If-Match":"\"4\""})
+		"/api/v1/queues/"+queue.ID+"/items", secondLogin.AccessToken, secondAddBody, map[string]string{"If-Match":"\"4\""})
 	if secondAdd.Code != http.StatusCreated { t.Fatalf("second-device queue edit status=%d body=%s", secondAdd.Code, secondAdd.Body.String()) }
 	firstCurrent := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
 	if err := json.Unmarshal(firstCurrent.Body.Bytes(), &current); err != nil { t.Fatal(err) }
@@ -148,9 +172,51 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if len(itemsPage.Items) != 4 { t.Fatalf("shared queue edit was not synced, count=%d", len(itemsPage.Items)) }
 
 	// Replaying a stale queue revision is rejected instead of silently overwriting device two's edit.
+	staleBody, _ := json.Marshal(map[string]any{"item_id":"60000000-0000-4000-8000-000000000006","file_id":fileC})
 	stale := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
-		"/api/v1/queues/"+queue.ID+"/items", fixture.token, addBody, map[string]string{"If-Match":"\"4\""})
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, staleBody, map[string]string{"If-Match":"\"4\""})
 	if stale.Code != http.StatusConflict { t.Fatalf("stale revision status=%d want 409 body=%s", stale.Code, stale.Body.String()) }
+}
+
+
+func TestPlaybackQueueAddIsIdempotentAfterRemoval(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000011"
+		fileB = "60000000-0000-4000-8000-000000000012"
+		itemB = "60000000-0000-4000-8000-000000000013"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "b.mp3")
+
+	currentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if currentResponse.Code != http.StatusOK { t.Fatalf("current queue status=%d body=%s", currentResponse.Code, currentResponse.Body.String()) }
+	var current currentQueueResponse
+	if err := json.Unmarshal(currentResponse.Body.Bytes(), &current); err != nil { t.Fatal(err) }
+
+	body, _ := json.Marshal(map[string]string{"item_id": itemB, "file_id": fileB})
+	added := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+current.Queue.ID+"/items", fixture.token, body,
+		map[string]string{"If-Match": "\"1\""})
+	if added.Code != http.StatusCreated { t.Fatalf("initial add status=%d body=%s", added.Code, added.Body.String()) }
+
+	removed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodDelete,
+		"/api/v1/queues/"+current.Queue.ID+"/items/"+itemB, fixture.token, nil,
+		map[string]string{"If-Match": "\"2\""})
+	if removed.Code != http.StatusNoContent { t.Fatalf("remove status=%d body=%s", removed.Code, removed.Body.String()) }
+
+	// Even though the queue occurrence no longer exists, retrying the original
+	// request acknowledges the durable receipt and does not resurrect the item.
+	replayed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+current.Queue.ID+"/items", fixture.token, body,
+		map[string]string{"If-Match": "\"1\""})
+	if replayed.Code != http.StatusNoContent { t.Fatalf("replayed removed add status=%d body=%s", replayed.Code, replayed.Body.String()) }
+
+	items := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+current.Queue.ID+"/items?limit=20", fixture.token, nil)
+	var page struct { Items []playbackQueueItemDTO `json:"items"` }
+	if err := json.Unmarshal(items.Body.Bytes(), &page); err != nil { t.Fatal(err) }
+	if len(page.Items) != 0 { t.Fatalf("replayed add resurrected an item; queue has %d items", len(page.Items)) }
 }
 
 func TestPlaybackQueueRejectsUnauthenticatedAndUnavailableFiles(t *testing.T) {
