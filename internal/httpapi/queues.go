@@ -71,7 +71,10 @@ type queueItemInput struct {
 	Position *int `json:"position,omitempty"`
 }
 type queueCreateRequest struct { Items []queueItemInput `json:"items"` }
-type queueSaveRequest struct { Name string `json:"name"` }
+type queueSaveRequest struct {
+	QueueID string `json:"queue_id"`
+	Name string `json:"name"`
+}
 type queueRenameRequest struct { Name string `json:"name"` }
 type queueItemsReplaceRequest struct { Items []queueItemInput `json:"items"` }
 type queueItemCreateRequest struct {
@@ -1011,32 +1014,89 @@ func (h *Handler) handlePlaybackQueueItem(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleSaveCurrentQueue(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.queueWriteSession(w, r, http.MethodPost); if !ok { return }
-	expected, ok := queueExpectedRevision(w, r); if !ok { return }
-	var input queueSaveRequest
-	if !decodeQueueJSON(w, r, &input) { return }
-	name, valid := validateQueueName(input.Name)
-	if !valid { writeAPIError(w, 422, "validation_error", "A saved queue name must contain 1 to 200 characters."); return }
-	if err := h.ensureCurrentQueue(r.Context(), session); err != nil { writeQueueError(w, err, "The current queue could not be loaded."); return }
-	var queueID string
-	if err := h.db.QueryRowContext(r.Context(),
-		"SELECT queue_id FROM device_active_queues WHERE client_device_id=?", session.DeviceID.String).Scan(&queueID); err != nil {
-		writeQueueError(w, err, "The current queue could not be loaded."); return
+	session, ok := h.queueWriteSession(w, r, http.MethodPost)
+	if !ok {
+		return
 	}
-	result, err := h.db.ExecContext(r.Context(), `
-		UPDATE playback_queues SET queue_kind='saved',name=?,revision=revision+1,updated_at=?
-		WHERE id=? AND owner_user_id=? AND revision=?
-	`, name, time.Now().UTC().Format(time.RFC3339Nano), queueID, session.UserID, expected)
+	expected, ok := queueExpectedRevision(w, r)
+	if !ok {
+		return
+	}
+	var input queueSaveRequest
+	if !decodeQueueJSON(w, r, &input) {
+		return
+	}
+	input.QueueID = strings.TrimSpace(input.QueueID)
+	name, valid := validateQueueName(input.Name)
+	if input.QueueID == "" || !valid {
+		writeAPIError(w, 422, "validation_error", "queue_id is required and a saved queue name must contain 1 to 200 characters.")
+		return
+	}
+
+	tx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") { writeQueueError(w, errQueueNameUsed, "A saved queue with this name already exists."); return }
-		writeQueueError(w, err, "The current queue could not be saved."); return
+		writeQueueError(w, err, "The queue could not be saved.")
+		return
+	}
+	defer tx.Rollback()
+
+	var currentKind string
+	var currentName sql.NullString
+	if err := tx.QueryRowContext(r.Context(),
+		"SELECT queue_kind,name FROM playback_queues WHERE id=? AND owner_user_id=?",
+		input.QueueID, session.UserID,
+	).Scan(&currentKind, &currentName); err != nil {
+		writeQueueError(w, err, "The queue could not be loaded.")
+		return
+	}
+
+	// Saving the same queue under the same name is a safe replay, including
+	// after a lost response and after this device has activated another queue.
+	if currentKind == "saved" && currentName.Valid && currentName.String == name {
+		tx.Rollback()
+		queue, loadErr := h.loadPlaybackQueue(r.Context(), input.QueueID, session.UserID)
+		if loadErr != nil {
+			writeQueueError(w, loadErr, "The saved queue could not be loaded.")
+			return
+		}
+		setQueueETag(w, queue.Revision)
+		writeJSON(w, http.StatusOK, queue)
+		return
+	}
+
+	newRevision, err := queueRevisionTx(r.Context(), tx, input.QueueID, session.UserID, expected)
+	if err != nil {
+		writeQueueError(w, err, "The queue changed before it could be saved.")
+		return
+	}
+	result, err := tx.ExecContext(r.Context(), `
+		UPDATE playback_queues SET queue_kind='saved',name=?,updated_at=?
+		WHERE id=? AND owner_user_id=?
+	`, name, time.Now().UTC().Format(time.RFC3339Nano), input.QueueID, session.UserID)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			writeQueueError(w, errQueueNameUsed, "A saved queue with this name already exists.")
+			return
+		}
+		writeQueueError(w, err, "The queue could not be saved.")
+		return
 	}
 	affected, err := result.RowsAffected()
-	if err != nil { writeQueueError(w, err, "The current queue could not be saved."); return }
-	if affected == 0 { writeQueueError(w, errQueueConflict, "The queue changed on another device. Reload it before saving."); return }
-	queue, err := h.loadPlaybackQueue(r.Context(), queueID, session.UserID)
-	if err != nil { writeQueueError(w, err, "The saved queue could not be loaded."); return }
-	setQueueETag(w, queue.Revision); writeJSON(w, 200, queue)
+	if err != nil || affected == 0 {
+		writeQueueError(w, errQueueConflict, "The queue changed before it could be saved.")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The queue save could not be committed.")
+		return
+	}
+	queue, err := h.loadPlaybackQueue(r.Context(), input.QueueID, session.UserID)
+	if err != nil {
+		writeQueueError(w, err, "The saved queue could not be loaded.")
+		return
+	}
+	setQueueETag(w, newRevision)
+	writeJSON(w, http.StatusOK, queue)
 }
 
 func activateQueueTx(ctx context.Context, tx *sql.Tx, deviceID, userID, queueID string) error {
