@@ -793,11 +793,94 @@ func (h *Handler) handleDeletePlaybackQueue(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	result, err := h.db.ExecContext(r.Context(), `
-		DELETE FROM playback_queues
-		WHERE id=? AND owner_user_id=?
-		  AND NOT EXISTS (SELECT 1 FROM device_active_queues s WHERE s.queue_id=playback_queues.id)
-	`, r.PathValue("queueId"), session.UserID)
+
+	queueID := strings.TrimSpace(r.PathValue("queueId"))
+	if queueID == "" {
+		writeAPIError(w, http.StatusUnprocessableEntity, "validation_error", "queue_id is required.")
+		return
+	}
+
+	// Deleting the queue currently selected on this device is safe: move this
+	// device to a fresh empty automatic queue in the same transaction. A queue
+	// still selected on another device must remain available there.
+	tx, err := h.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeQueueError(w, err, "The queue could not be deleted.")
+		return
+	}
+	defer tx.Rollback()
+
+	var exists int
+	if err := tx.QueryRowContext(r.Context(),
+		"SELECT EXISTS(SELECT 1 FROM playback_queues WHERE id=? AND owner_user_id=?)",
+		queueID, session.UserID,
+	).Scan(&exists); err != nil {
+		writeQueueError(w, err, "The queue could not be deleted.")
+		return
+	}
+	if exists == 0 {
+		writeQueueError(w, errQueueNotFound, "The queue was not found.")
+		return
+	}
+
+	var activeElsewhere int
+	if err := tx.QueryRowContext(r.Context(), `
+		SELECT EXISTS(
+			SELECT 1 FROM device_active_queues
+			WHERE queue_id=? AND client_device_id<>?
+		)
+	`, queueID, session.DeviceID.String).Scan(&activeElsewhere); err != nil {
+		writeQueueError(w, err, "The queue could not be deleted.")
+		return
+	}
+	if activeElsewhere == 1 {
+		writeQueueError(w, errQueueActive, "This queue is active on another device. Switch that device to another queue before deleting it.")
+		return
+	}
+
+	currentQueueID, err := h.loadActiveQueueIDTx(r.Context(), tx, session.DeviceID.String)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		writeQueueError(w, err, "The current queue could not be loaded.")
+		return
+	}
+	if currentQueueID == queueID {
+		newQueueID, idErr := database.NewID()
+		if idErr != nil {
+			writeQueueError(w, idErr, "A replacement queue could not be created.")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `
+			INSERT INTO playback_queues(id,owner_user_id,queue_kind,name,origin_device_id)
+			VALUES(?,?,'automatic',NULL,?)
+		`, newQueueID, session.UserID, session.DeviceID.String); err != nil {
+			writeQueueError(w, err, "A replacement queue could not be created.")
+			return
+		}
+		result, err := tx.ExecContext(r.Context(), `
+			UPDATE device_active_queues SET queue_id=?
+			WHERE client_device_id=? AND queue_id=?
+		`, newQueueID, session.DeviceID.String, queueID)
+		if err != nil {
+			writeQueueError(w, err, "The current queue could not be switched.")
+			return
+		}
+		if affected, rowsErr := result.RowsAffected(); rowsErr != nil {
+			writeQueueError(w, rowsErr, "The current queue could not be switched.")
+			return
+		} else if affected != 1 {
+			writeQueueError(w, errQueueNotFound, "The current queue could not be switched.")
+			return
+		}
+		if err := ensureDeviceQueueStateTx(r.Context(), tx, session.DeviceID.String, newQueueID); err != nil {
+			writeQueueError(w, err, "The replacement queue state could not be initialized.")
+			return
+		}
+	}
+
+	result, err := tx.ExecContext(r.Context(),
+		"DELETE FROM playback_queues WHERE id=? AND owner_user_id=?",
+		queueID, session.UserID,
+	)
 	if err != nil {
 		writeQueueError(w, err, "The queue could not be deleted.")
 		return
@@ -807,25 +890,12 @@ func (h *Handler) handleDeletePlaybackQueue(w http.ResponseWriter, r *http.Reque
 		writeQueueError(w, err, "The queue could not be deleted.")
 		return
 	}
-	if affected == 0 {
-		var exists, active int
-		err := h.db.QueryRowContext(r.Context(), `
-			SELECT EXISTS(SELECT 1 FROM playback_queues WHERE id=? AND owner_user_id=?),
-			       EXISTS(SELECT 1 FROM device_active_queues WHERE queue_id=?)
-		`, r.PathValue("queueId"), session.UserID, r.PathValue("queueId")).Scan(&exists, &active)
-		if err != nil {
-			writeQueueError(w, err, "The queue could not be deleted.")
-			return
-		}
-		if exists == 0 {
-			writeQueueError(w, errQueueNotFound, "The queue was not found.")
-			return
-		}
-		if active == 1 {
-			writeQueueError(w, errQueueActive, "The queue is active on at least one device.")
-			return
-		}
+	if affected != 1 {
 		writeQueueError(w, errQueueNotFound, "The queue was not found.")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The queue could not be deleted.")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
