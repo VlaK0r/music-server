@@ -1022,13 +1022,15 @@ paths:
     put:
       tags: [Playback Queues]
       operationId: replacePlaybackQueueItems
-      summary: Replace and reorder the queue entries
+      summary: Reorder or remove existing queue occurrences
       description: |
-        Replaces the complete ordered sequence in one transaction. Supply an
-        existing item_id to preserve that occurrence; omit item_id for a new
-        occurrence. Repeated file IDs are allowed but must have separate item
-        IDs. Requires If-Match with the current queue revision. Browser clients
-        must send X-CSRF-Token.
+        Replaces the complete ordered sequence in one transaction. Every entry
+        must include the existing item_id and its matching file_id. This endpoint
+        only reorders or removes occurrences; it never creates new occurrences.
+        Add new entries with POST, supplying a client-generated stable item_id.
+        Repeated file IDs are allowed as long as each occurrence has its own ID.
+        Requires If-Match with the current queue revision. Browser clients must
+        send X-CSRF-Token.
       security:
         - bearerAuth: []
         - webSession: []
@@ -2724,12 +2726,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [file_id]
+            required: [item_id, file_id]
             properties:
               item_id:
                 type: string
                 format: uuid
-                description: Existing occurrence ID to retain during reordering.
+                description: Existing occurrence ID to retain during reordering; new IDs must be added via POST.
               file_id:
                 type: string
                 format: uuid
