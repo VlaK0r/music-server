@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, authenticated catalogue/media APIs, and shared mutable playback queues are implemented on their respective feature branches/PRs. Playback queues are implemented in PR #11 with cross-device queue contents and per-device playback state; the PR is awaiting final CI after documentation alignment. No queue feature has been deployed to the Raspberry Pi.
+**Current stage:** Server foundation, SQLite catalogue storage, metadata reader, incremental scanner, scan progress, multi-platform container publishing, native/browser authentication, owner-only Admin APIs, the Admin web application, authenticated catalogue/media APIs, and shared mutable playback queues are implemented on their respective feature branches/PRs. PR #11 now includes durable retry receipts for queue additions, device-selected shuffle successors, additive migration 0010, and integration tests. CI passed on 2 January 2027 for commit `09054c80a523a8669e68f46e7312f82ed5be8cfa`; the PR remains draft, open, unmerged, and undeployed. No queue feature has been deployed to the Raspberry Pi.
 
 The product consists of one self-hosted server and four client experiences: Android, Desktop, Web, and a separate Admin application. See [Client Platform Strategy](CLIENT_PLATFORM_STRATEGY.md) for product scope, responsibilities, repository boundaries, and shared API principles.
 
@@ -85,7 +85,8 @@ The product consists of one self-hosted server and four client experiences: Andr
 - [x] Implement search, filters, stable sorting, and bounded random selection.
 - [x] Implement authenticated original-audio streaming with HTTP Range and seeking support (PR #9).
 - [x] Implement authenticated artwork endpoints (PR #9).
-- [x] Implement shared mutable playback queues: automatic queue retention, user-supplied names, ordered occurrences, cross-device access, and per-device playback state (PR #11; awaiting final CI after docs alignment).
+- [x] Implement shared mutable playback queues: automatic queue retention, user-supplied names, ordered occurrences, cross-device access, and per-device playback state (PR #11).
+- [x] Make queue-add retries idempotent after lost responses and validate device-selected shuffle successors (PR #11; CI passed 2 January 2027).
 - [x] Add integration tests for catalogue authorization, pagination, filtering, search, and bounded random selection.
 - [x] Add integration tests for streaming ranges, artwork, queue order/revisions, cross-device access, and their migrations (PRs #9 and #11).
 
