@@ -2841,7 +2841,7 @@ components:
         next_item_id:
           type: string
           format: uuid
-          description: Required when shuffle is enabled; the next occurrence selected by this device.
+          description: Required when shuffle is enabled and at least one other occurrence remains; the next occurrence selected by this device.
 
     ScanStartRequest:
       type: object
