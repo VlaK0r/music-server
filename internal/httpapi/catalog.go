@@ -167,6 +167,7 @@ func catalogLike(v string) string {
 	v = strings.ReplaceAll(v, "_", "\\_")
 	return "%" + v + "%"
 }
+
 // Catalogue visibility checks are deliberately expressed as nested EXISTS
 // queries. Flat multi-table joins let SQLite start from every indexed audio
 // file for each outer album/artist row, which becomes prohibitively expensive
