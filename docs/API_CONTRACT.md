@@ -84,9 +84,11 @@ Queue contents are user-owned server resources and are accessible from every aut
 - `PUT /api/v1/queue/state` stores this device's current item, playback position, transport state, shuffle, and repeat.
 - `POST /api/v1/queue/consume` removes one completed or explicitly advanced occurrence from the shared queue.
 
-Each queue occurrence has its own stable ID, so the same audio file may appear more than once. Queue mutations use the current queue ETag in `If-Match`; stale edits return `409 Conflict`. Device playback-state updates use a separate `expected_revision`, preventing a position update on one device from overwriting another device's state.
+Each queue occurrence has its own stable ID, so the same audio file may appear more than once. For `POST /api/v1/queues/{queueId}/items`, the client generates and persists `item_id` before sending the request, then reuses that ID unchanged for every retry. The server stores a durable receipt, so a response-lost retry cannot add a second copy or resurrect an occurrence that has since been removed. Reusing an ID with a different queue, file, or insertion position returns `409 Conflict`; a replay returns `200` while the item remains present or `204` if it was already removed.
 
-The Android client keeps a Room copy as its immediate local playback state and retries synchronization after network recovery. Server queue data is the cross-device shared version. Switching the active queue changes only the current device's pointer; it never destroys the previous queue. Deleting a queue is refused while any device still has it active.
+Queue mutations use the current queue ETag in `If-Match`; stale new edits return `409 Conflict`. An acknowledged idempotent retry is recognized before checking the old ETag. Device playback-state updates use a separate `expected_revision`, preventing a position update on one device from overwriting another device's state. When shuffle is enabled, the device chooses the next occurrence from its own shuffle order and sends it as `next_item_id` with the consume request; the server validates that selection against the active queue rather than imposing linear queue order.
+
+The Android client keeps a Room copy as its immediate local playback state and persists stable item IDs with pending queue-add operations. It retries synchronization after network recovery and reconciles the shared queue after a successful retry. Server queue data is the cross-device shared version. Switching the active queue changes only the current device's pointer; it never destroys the previous queue. Deleting a queue is refused while any device still has it active.
 
 ## 6. Admin and library operations
 
