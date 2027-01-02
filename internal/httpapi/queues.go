@@ -1342,10 +1342,6 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		writeQueueError(w, receiptErr, "The consume receipt could not be checked.")
 		return
 	}
-	if state.ShuffleEnabled && input.NextItemID == "" {
-		writeAPIError(w, 422, "next_item_required", "When shuffle is enabled, next_item_id must identify the next occurrence selected by this device.")
-		return
-	}
 	_, err = queueRevisionTx(r.Context(), tx, state.QueueID, session.UserID, expected)
 	if err != nil {
 		writeQueueError(w, err, "The queue changed before the completed item could be removed.")
@@ -1365,6 +1361,10 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 	}
 	if index < 0 {
 		writeQueueError(w, errQueueNotFound, "The queue item is no longer present.")
+		return
+	}
+	if state.ShuffleEnabled && input.NextItemID == "" && len(ids) > 1 {
+		writeAPIError(w, 422, "next_item_required", "When shuffle is enabled and another occurrence remains, next_item_id must identify the next occurrence selected by this device.")
 		return
 	}
 	nextItemID := ""
