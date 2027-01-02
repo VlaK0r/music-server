@@ -12,7 +12,7 @@ Operational endpoints:
 - `GET /readyz` — checks that the database is reachable.
 - `GET /v1/server` — server ID, application version, and API version.
 
-The server currently exposes operational health/identity endpoints and authenticated native/browser session management. The initial owner-only Admin API (server overview, library roots, scan control/history/progress/errors, device-session revocation, and database checks) is being added. The music catalogue, playlists, artwork delivery, and audio streaming API are not implemented yet. Library initialization is still performed through the CLI.
+The server exposes authenticated catalogue/search APIs, original-audio streaming with HTTP Range support, artwork delivery, shared mutable playback queues, device-specific playback state, native/browser sessions, and owner-only library/scan/database administration APIs. The separate Admin web application is maintained in [music-web](https://github.com/VlaK0r/music-web). Playback queues are shared across devices; manual queue names label the same mutable queue rather than creating snapshots. There is no playlist feature. The initial owner and library root are provisioned through the CLI.
 
 ## Requirements
 
@@ -70,9 +70,9 @@ MUSIC_SERVER_PORT=8080
 MUSIC_SERVER_IMAGE=ghcr.io/vlak0r/music-server:latest
 ```
 
-The music directory is mounted at `/music` inside the container with read-only access. The scanner cannot alter the original audio files.
+The music directory is mounted at `/music` inside the container with read-only access. The scanner and playback API cannot alter the original audio files. The SQLite database and artwork cache are stored separately in the named `music-server-data` volume.
 
-To make the service reachable on the LAN, change `MUSIC_SERVER_BIND` to the host's LAN IP address. Binding to `0.0.0.0` exposes the operational endpoints on every host interface; do this only behind an appropriate firewall or reverse proxy. The current HTTP endpoints do not provide user authentication.
+To make the service reachable on the LAN, change `MUSIC_SERVER_BIND` to the host's LAN IP address. Binding to `0.0.0.0` exposes the service on every host interface; do this only behind an appropriate firewall or reverse proxy. Health and server-identity endpoints are public, while `/api/v1` catalogue, media, playback, session, and Admin operations enforce their documented authentication and authorization rules. Public self-registration is disabled.
 
 After changing the Compose configuration:
 
@@ -111,7 +111,7 @@ docker compose run --rm music-server db check
 
 An ordinary scan skips unchanged files using size and modification time. The `--force` option rereads metadata and recalculates hashes.
 
-The service stores its SQLite database and artwork cache in the named volume `music-server-data`. One-shot CLI containers reuse this same volume.
+The service stores its SQLite database and artwork cache in the named volume `music-server-data`. One-shot CLI containers reuse this same volume. The playback-queue feature uses additive SQLite migrations `0009_playback_queues.sql`, `0010_playback_queue_item_mutations.sql`, and `0011_playback_queue_item_consumptions.sql`. These add queue/state and retry-receipt tables; they do not recreate or clear the existing catalogue tables or music directory.
 
 ## Update, stop, and backup
 
@@ -132,7 +132,7 @@ docker compose down
 
 Do not remove the named volume when updating. `docker compose down -v` deletes the database and cached artwork.
 
-For a consistent SQLite backup, stop the service first, then back up the named volume. The database may use SQLite WAL companion files while running; do not copy only `music.db` from a live volume. See [Database Operations](DATABASE.md).
+For a consistent SQLite backup, stop the service first, then back up the entire named volume, including `music.db`, any SQLite WAL/SHM companions, and the artwork directory. Do not copy only `music.db` from a live volume. Before applying queue migrations to an existing installation, verify the `music-server-data` volume name and create a dated backup; never run `docker compose down -v`, delete the named volume, or reinitialize the library as part of an ordinary update. See [Database Operations](DATABASE.md).
 
 ## Komodo deployment
 
