@@ -212,7 +212,7 @@ func TestCatalogueReadAPI(t *testing.T) {
 		}
 		assertURLs()
 	})
-	
+
 	t.Run("catalogue is scoped to owned and shared libraries", func(t *testing.T) {
 		var passwordHash string
 		if err := db.QueryRow("SELECT password_hash FROM users WHERE id=?", ownerID).Scan(&passwordHash); err != nil {
