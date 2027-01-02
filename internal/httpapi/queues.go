@@ -898,7 +898,6 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 	if err := rows.Err(); err != nil { rows.Close(); writeQueueError(w, err, "The current queue could not be read."); return }
 	rows.Close()
 	kept := make(map[string]struct{}, len(input.Items))
-	newIDs := make([]string, len(input.Items))
 	for i, item := range input.Items {
 		input.Items[i].ItemID = strings.TrimSpace(item.ItemID)
 		item.ItemID = input.Items[i].ItemID
