@@ -50,7 +50,7 @@ The reverse proxy is optional for trusted local-network use. Internet-facing dep
 - Android, Desktop, and Web are user-facing music clients. They share API semantics but may use platform-specific UI, playback engines, persistence, and OS integrations.
 - Admin is a distinct owner-facing application. It uses separately authorized administrative endpoints; it is not granted access merely because its UI is hidden from normal users.
 - Clients may cache catalogue pages and artwork. They must not write directly to the server database or original audio files.
-- Queue contents are shared, mutable server data available on every device. Playback position and transport settings are stored per device and per queue; switching away and returning restores that device's saved cursor. Clients also keep a local queue copy for offline resilience.
+- Queue contents are shared, mutable server data available on every device. Playback position and transport settings are stored per device and per queue; switching away and returning restores that device's saved cursor. Clients also keep a local queue copy for offline resilience. Repeat-one/repeat-all natural completion is handled by the device-local cursor without consuming shared entries; explicit Next still consumes. If a remote edit deletes a device's current item, that client reconciles against its previous local linear/shuffle order and persists a valid cursor with the device-state revision.
 
 ## 4. Suggested server package boundaries
 
