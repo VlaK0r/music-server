@@ -746,6 +746,20 @@ func TestPlaybackQueueStateUpdateTargetsInactiveQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// State for queue A can be read after switching to B without activating A.
+	inactiveStateResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queueA.ID+"/state", fixture.token, nil)
+	if inactiveStateResponse.Code != http.StatusOK {
+		t.Fatalf("read inactive queue state status=%d body=%s", inactiveStateResponse.Code, inactiveStateResponse.Body.String())
+	}
+	var inactiveState devicePlaybackStateDTO
+	if err := json.Unmarshal(inactiveStateResponse.Body.Bytes(), &inactiveState); err != nil {
+		t.Fatal(err)
+	}
+	if inactiveState.QueueID != queueA.ID || inactiveState.Revision != initial.PlaybackState.Revision {
+		t.Fatalf("inactive queue state read returned wrong state: %+v", inactiveState)
+	}
+
 	updateBody, _ := json.Marshal(map[string]any{
 		"queue_id": queueA.ID,
 		"current_item_id": initial.PlaybackState.CurrentItemID,
@@ -766,6 +780,18 @@ func TestPlaybackQueueStateUpdateTargetsInactiveQueue(t *testing.T) {
 	if savedState.QueueID != queueA.ID || savedState.PositionMS != 12345 ||
 		savedState.RepeatMode != "one" || !savedState.ShuffleEnabled {
 		t.Fatalf("inactive queue state was not saved: %+v", savedState)
+	}
+	confirmedStateResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queueA.ID+"/state", fixture.token, nil)
+	if confirmedStateResponse.Code != http.StatusOK {
+		t.Fatalf("read updated inactive queue state status=%d body=%s", confirmedStateResponse.Code, confirmedStateResponse.Body.String())
+	}
+	var confirmedState devicePlaybackStateDTO
+	if err := json.Unmarshal(confirmedStateResponse.Body.Bytes(), &confirmedState); err != nil {
+		t.Fatal(err)
+	}
+	if confirmedState.Revision != savedState.Revision || confirmedState.PositionMS != 12345 {
+		t.Fatalf("inactive queue state read did not return latest revision: %+v", confirmedState)
 	}
 
 	activeResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
