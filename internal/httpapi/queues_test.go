@@ -85,6 +85,12 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	})
 	shuffleState := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, shuffleStateBody)
 	if shuffleState.Code != http.StatusOK { t.Fatalf("enable shuffle status=%d body=%s", shuffleState.Code, shuffleState.Body.String()) }
+	missingShuffleNext, _ := json.Marshal(map[string]string{"item_id": *current.PlaybackState.CurrentItemID})
+	missingNextResponse := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
+		fixture.token, missingShuffleNext, map[string]string{"If-Match":"\"3\""})
+	if missingNextResponse.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("shuffle consume without next_item_id status=%d body=%s", missingNextResponse.Code, missingNextResponse.Body.String())
+	}
 	consumeBody, _ := json.Marshal(map[string]string{
 		"item_id": *current.PlaybackState.CurrentItemID,
 		"next_item_id": addedItem.ID,
@@ -106,6 +112,10 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	var replayedItem playbackQueueItemDTO
 	if err := json.Unmarshal(replayed.Body.Bytes(), &replayedItem); err != nil { t.Fatal(err) }
 	if replayedItem.ID != addedItem.ID { t.Fatalf("idempotent replay returned item %s, want %s", replayedItem.ID, addedItem.ID) }
+	reusedIDBody, _ := json.Marshal(map[string]string{"item_id": addedItem.ID, "file_id": fileB})
+	reusedID := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost,
+		"/api/v1/queues/"+queue.ID+"/items", fixture.token, reusedIDBody, map[string]string{"If-Match":"\"3\""})
+	if reusedID.Code != http.StatusConflict { t.Fatalf("reused item_id with another file status=%d body=%s", reusedID.Code, reusedID.Body.String()) }
 
 	itemsResponse := adminTestRequest(t, fixture.handler, http.MethodGet,
 		"/api/v1/queues/"+queue.ID+"/items?limit=20", fixture.token, nil)
