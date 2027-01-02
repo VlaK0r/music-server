@@ -1155,8 +1155,10 @@ paths:
       operationId: updateDevicePlaybackState
       summary: Persist this device's playback position and transport settings
       description: |
-        The state is scoped to a device and queue. Reopening a queue restores that device's
-        saved cursor; updates never change playback position on another device.
+        The request includes queue_id and may update this device's state for an inactive
+        queue, so offline outbox operations can synchronize after the user switches queues.
+        Reopening a queue restores that device's saved cursor; updates never change playback
+        position on another device.
         Natural completion under repeat one restarts the same occurrence. Under repeat all,
         the client advances and wraps through its persisted linear/shuffle order by updating
         this device's state without consuming shared queue entries. With repeat off, natural
@@ -1193,13 +1195,16 @@ paths:
       operationId: consumePlaybackQueueItem
       summary: Remove one completed or explicitly advanced queue occurrence
       description: |
-        Removes one queue-item ID from the shared mutable queue and advances
-        the requesting device's cursor when it was pointing at that occurrence.
+        The request includes queue_id and removes one queue-item ID from that shared
+        mutable queue, even when it is no longer the active queue on this device. It advances
+        this device's cursor for that queue when it was pointing at that occurrence.
         Other devices keep their independent playback state and may need to
         reconcile a cursor whose item was removed. Use this operation for natural
         completion only when repeat is off, and for every explicit Next action.
         Repeat-one and repeat-all natural completion update only the requesting
-        device's state via /queue/state, leaving shared queue contents unchanged.
+        device's state via /queue/state, leaving shared queue contents unchanged. A consume
+        receipt is committed atomically with the deletion; retrying the same queue_id,
+        item_id, and next_item_id returns the latest queue/state even with the original stale ETag.
         When shuffle is enabled, next_item_id must be selected from this device's
         persisted shuffle order; the server validates that it is another item in
         the current queue. Without shuffle, next_item_id is optional and the server
@@ -2789,8 +2794,12 @@ components:
     DevicePlaybackStateUpdate:
       type: object
       additionalProperties: false
-      required: [position_ms, playback_status, shuffle_enabled, repeat_mode, expected_revision]
+      required: [queue_id, position_ms, playback_status, shuffle_enabled, repeat_mode, expected_revision]
       properties:
+        queue_id:
+          type: string
+          format: uuid
+          description: Queue whose per-device state is being updated; it need not be active on this device.
         current_item_id:
           type: [string, 'null']
           format: uuid
@@ -2812,8 +2821,11 @@ components:
     PlaybackQueueConsume:
       type: object
       additionalProperties: false
-      required: [item_id]
+      required: [queue_id, item_id]
       properties:
+        queue_id:
+          type: string
+          format: uuid
         item_id:
           type: string
           format: uuid
