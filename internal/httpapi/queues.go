@@ -81,6 +81,7 @@ type queueItemCreateRequest struct {
 }
 type queueActivateRequest struct { QueueID string `json:"queue_id"` }
 type queueStateUpdateRequest struct {
+	QueueID string `json:"queue_id"`
 	CurrentItemID *string `json:"current_item_id"`
 	PositionMS int64 `json:"position_ms"`
 	PlaybackStatus string `json:"playback_status"`
@@ -89,6 +90,7 @@ type queueStateUpdateRequest struct {
 	ExpectedRevision int64 `json:"expected_revision"`
 }
 type queueConsumeRequest struct {
+	QueueID string `json:"queue_id"`
 	ItemID string `json:"item_id"`
 	NextItemID string `json:"next_item_id"`
 }
@@ -1096,15 +1098,30 @@ func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http
 		writeAPIError(w, 422, "validation_error", "repeat_mode must be off, one, or all.")
 		return
 	}
-	if err := h.ensureCurrentQueue(r.Context(), session); err != nil {
-		writeQueueError(w, err, "The active queue could not be initialized.")
+	input.QueueID = strings.TrimSpace(input.QueueID)
+	if input.QueueID == "" {
+		writeAPIError(w, 422, "validation_error", "queue_id is required.")
 		return
 	}
-	queueID, err := h.loadActiveQueueID(r.Context(), session.DeviceID.String)
+	if _, err := h.loadPlaybackQueue(r.Context(), input.QueueID, session.UserID); err != nil {
+		writeQueueError(w, err, "The target queue could not be loaded.")
+		return
+	}
+	stateTx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		writeQueueError(w, err, "The active queue could not be loaded.")
+		writeQueueError(w, err, "Playback state could not be initialized.")
 		return
 	}
+	if err := ensureDeviceQueueStateTx(r.Context(), stateTx, session.DeviceID.String, input.QueueID); err != nil {
+		stateTx.Rollback()
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	if err := stateTx.Commit(); err != nil {
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	queueID := input.QueueID
 	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String, queueID)
 	if err != nil {
 		writeQueueError(w, err, "Playback state could not be loaded.")
@@ -1124,7 +1141,7 @@ func (h *Handler) handleUpdateDevicePlaybackState(w http.ResponseWriter, r *http
 			return
 		}
 		if exists != 1 {
-			writeAPIError(w, 422, "invalid_current_item", "current_item_id must identify an item in the active queue.")
+			writeAPIError(w, 422, "invalid_current_item", "current_item_id must identify an item in the specified queue.")
 			return
 		}
 	}
@@ -1168,22 +1185,32 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 	if !decodeQueueJSON(w, r, &input) {
 		return
 	}
+	input.QueueID = strings.TrimSpace(input.QueueID)
 	input.ItemID = strings.TrimSpace(input.ItemID)
 	input.NextItemID = strings.TrimSpace(input.NextItemID)
-	if input.ItemID == "" {
-		writeAPIError(w, 422, "validation_error", "item_id is required.")
+	if input.QueueID == "" || input.ItemID == "" {
+		writeAPIError(w, 422, "validation_error", "queue_id and item_id are required.")
 		return
 	}
-	if err := h.ensureCurrentQueue(r.Context(), session); err != nil {
-		writeQueueError(w, err, "The current queue could not be loaded.")
+	if _, err := h.loadPlaybackQueue(r.Context(), input.QueueID, session.UserID); err != nil {
+		writeQueueError(w, err, "The target queue could not be loaded.")
 		return
 	}
-	queueID, err := h.loadActiveQueueID(r.Context(), session.DeviceID.String)
+	stateTx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		writeQueueError(w, err, "The active queue could not be loaded.")
+		writeQueueError(w, err, "Playback state could not be initialized.")
 		return
 	}
-	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String, queueID)
+	if err := ensureDeviceQueueStateTx(r.Context(), stateTx, session.DeviceID.String, input.QueueID); err != nil {
+		stateTx.Rollback()
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	if err := stateTx.Commit(); err != nil {
+		writeQueueError(w, err, "Playback state could not be initialized.")
+		return
+	}
+	state, err := h.loadPlaybackState(r.Context(), session.DeviceID.String, input.QueueID)
 	if err != nil {
 		writeQueueError(w, err, "Playback state could not be loaded.")
 		return
@@ -1198,6 +1225,39 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		return
 	}
 	defer tx.Rollback()
+	// A consume retry may arrive after the queue changed or this device opened
+	// another queue. Check the durable receipt before applying the old ETag.
+	var requestedNextItemID string
+	receiptErr := tx.QueryRowContext(r.Context(),
+		"SELECT requested_next_item_id FROM playback_queue_item_consumptions WHERE item_id=? AND owner_user_id=? AND queue_id=?",
+		input.ItemID, session.UserID, state.QueueID,
+	).Scan(&requestedNextItemID)
+	if receiptErr == nil {
+		if requestedNextItemID != input.NextItemID {
+			writeAPIError(w, http.StatusConflict, "consume_id_reused", "This queue occurrence was already consumed with a different next_item_id.")
+			return
+		}
+		// The original transaction committed. Return the latest state for the
+		// specified queue without switching this device's active queue.
+		tx.Rollback()
+		queue, loadErr := h.loadPlaybackQueue(r.Context(), state.QueueID, session.UserID)
+		if loadErr != nil {
+			writeQueueError(w, loadErr, "The consumed queue could not be loaded.")
+			return
+		}
+		state, loadErr = h.loadPlaybackState(r.Context(), session.DeviceID.String, state.QueueID)
+		if loadErr != nil {
+			writeQueueError(w, loadErr, "The consumed playback state could not be loaded.")
+			return
+		}
+		setQueueETag(w, queue.Revision)
+		writeJSON(w, http.StatusOK, currentQueueResponse{Queue: queue, PlaybackState: state})
+		return
+	}
+	if !errors.Is(receiptErr, sql.ErrNoRows) {
+		writeQueueError(w, receiptErr, "The consume receipt could not be checked.")
+		return
+	}
 	_, err = queueRevisionTx(r.Context(), tx, state.QueueID, session.UserID, expected)
 	if err != nil {
 		writeQueueError(w, err, "The queue changed before the completed item could be removed.")
@@ -1235,6 +1295,13 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		nextItemID = input.NextItemID
 	} else if index+1 < len(ids) {
 		nextItemID = ids[index+1]
+	}
+	if _, err := tx.ExecContext(r.Context(),
+		"INSERT INTO playback_queue_item_consumptions(item_id,owner_user_id,queue_id,requested_next_item_id) VALUES(?,?,?,?)",
+		input.ItemID, session.UserID, state.QueueID, input.NextItemID,
+	); err != nil {
+		writeQueueError(w, err, "The consume receipt could not be saved.")
+		return
 	}
 	if _, err := tx.ExecContext(r.Context(),
 		"DELETE FROM playback_queue_items WHERE id=? AND queue_id=?", input.ItemID, state.QueueID,
