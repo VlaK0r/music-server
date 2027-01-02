@@ -134,6 +134,7 @@ func NewHandlerWithContext(ctx context.Context, db *sql.DB, serverID, version, a
 	mux.HandleFunc("/api/v1/queues/{queueId}", h.handlePlaybackQueue)
 	mux.HandleFunc("/api/v1/queues/{queueId}/items", h.handlePlaybackQueueItems)
 	mux.HandleFunc("/api/v1/queues/{queueId}/items/{itemId}", h.handlePlaybackQueueItem)
+	mux.HandleFunc("/api/v1/queues/{queueId}/state", h.handlePlaybackQueueState)
 	mux.HandleFunc("/api/v1/queue/save", h.handleSaveCurrentQueue)
 	mux.HandleFunc("/api/v1/queue/activate", h.handleActivatePlaybackQueue)
 	mux.HandleFunc("/api/v1/queue/state", h.handleUpdateDevicePlaybackState)
