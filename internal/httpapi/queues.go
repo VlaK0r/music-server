@@ -954,38 +954,74 @@ func (h *Handler) handleReplacePlaybackQueueItems(w http.ResponseWriter, r *http
 }
 
 func (h *Handler) handlePlaybackQueueItem(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete { methodNotAllowed(w, http.MethodDelete); return }
-	session, ok := h.queueWriteSession(w, r, http.MethodDelete); if !ok { return }
-	expected, ok := queueExpectedRevision(w, r); if !ok { return }
+	if r.Method != http.MethodDelete {
+		methodNotAllowed(w, http.MethodDelete)
+		return
+	}
+	session, ok := h.queueWriteSession(w, r, http.MethodDelete)
+	if !ok {
+		return
+	}
+	expected, ok := queueExpectedRevision(w, r)
+	if !ok {
+		return
+	}
 	queueID, itemID := r.PathValue("queueId"), r.PathValue("itemId")
 	tx, err := h.db.BeginTx(r.Context(), nil)
-	if err != nil { writeQueueError(w, err, "The queue item could not be removed."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue item could not be removed.")
+		return
+	}
 	defer tx.Rollback()
+
+	// DELETE is idempotent. If the occurrence is already gone, acknowledge
+	// the desired state before checking the caller's now-stale queue revision.
+	var queueExists, itemExists int
+	if err := tx.QueryRowContext(r.Context(), `
+		SELECT EXISTS(SELECT 1 FROM playback_queues WHERE id=? AND owner_user_id=?),
+		       EXISTS(SELECT 1 FROM playback_queue_items WHERE id=? AND queue_id=?)
+	`, queueID, session.UserID, itemID, queueID).Scan(&queueExists, &itemExists); err != nil {
+		writeQueueError(w, err, "The queue item could not be checked.")
+		return
+	}
+	if queueExists == 0 {
+		writeQueueError(w, errQueueNotFound, "The queue was not found.")
+		return
+	}
+	if itemExists == 0 {
+		tx.Rollback()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	newRevision, err := queueRevisionTx(r.Context(), tx, queueID, session.UserID, expected)
-	if err != nil { writeQueueError(w, err, "The queue changed before the item could be removed."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue changed before the item could be removed.")
+		return
+	}
 	result, err := tx.ExecContext(r.Context(),
 		"DELETE FROM playback_queue_items WHERE id=? AND queue_id=?", itemID, queueID)
-	if err != nil { writeQueueError(w, err, "The queue item could not be removed."); return }
+	if err != nil {
+		writeQueueError(w, err, "The queue item could not be removed.")
+		return
+	}
 	affected, err := result.RowsAffected()
-	if err != nil { writeQueueError(w, err, "The queue item could not be removed."); return }
-	if affected == 0 { writeQueueError(w, errQueueNotFound, "The queue item was not found."); return }
-	ids, err := readQueueItemIDs(r.Context(), tx, queueID)
-	if err != nil { writeQueueError(w, err, "The queue could not be reordered."); return }
-	if err := stageQueuePositions(r.Context(), tx, queueID, ids); err != nil {
-		writeQueueError(w, err, "The queue could not be reordered."); return
+	if err != nil {
+		writeQueueError(w, err, "The queue item could not be removed.")
+		return
 	}
-	if _, err := tx.ExecContext(r.Context(), `
-		UPDATE device_playback_state SET current_item_id=NULL,position_ms=0,playback_status='paused',
-		  revision=revision+1,updated_at=?
-		WHERE client_device_id=? AND queue_id=? AND current_item_id=?
-	`, time.Now().UTC().Format(time.RFC3339Nano), session.DeviceID.String, queueID, itemID); err != nil {
-		writeQueueError(w, err, "The playback cursor could not be reconciled."); return
+	if affected == 0 {
+		writeQueueError(w, errQueueConflict, "The queue item changed while it was being removed.")
+		return
 	}
-	if err := tx.Commit(); err != nil { writeQueueError(w, err, "The item removal could not be saved."); return }
-	setQueueETag(w, newRevision); w.WriteHeader(http.StatusNoContent)
+	if err := tx.Commit(); err != nil {
+		writeQueueError(w, err, "The queue item removal could not be saved.")
+		return
+	}
+	setQueueETag(w, newRevision)
+	w.WriteHeader(http.StatusNoContent)
 }
 
-// Save gives the current queue a user-supplied name; it updates this same mutable queue.
 func (h *Handler) handleSaveCurrentQueue(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.queueWriteSession(w, r, http.MethodPost); if !ok { return }
 	expected, ok := queueExpectedRevision(w, r); if !ok { return }
@@ -1215,11 +1251,7 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 		writeQueueError(w, err, "Playback state could not be loaded.")
 		return
 	}
-	if state.ShuffleEnabled && input.NextItemID == "" {
-		writeAPIError(w, 422, "next_item_required", "When shuffle is enabled, next_item_id must identify the next occurrence selected by this device.")
-		return
-	}
-	tx, err := h.db.BeginTx(r.Context(), nil)
+		tx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeQueueError(w, err, "The completed item could not be consumed.")
 		return
@@ -1256,6 +1288,10 @@ func (h *Handler) handleConsumePlaybackQueueItem(w http.ResponseWriter, r *http.
 	}
 	if !errors.Is(receiptErr, sql.ErrNoRows) {
 		writeQueueError(w, receiptErr, "The consume receipt could not be checked.")
+		return
+	}
+	if state.ShuffleEnabled && input.NextItemID == "" {
+		writeAPIError(w, 422, "next_item_required", "When shuffle is enabled, next_item_id must identify the next occurrence selected by this device.")
 		return
 	}
 	_, err = queueRevisionTx(r.Context(), tx, state.QueueID, session.UserID, expected)
