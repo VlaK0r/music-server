@@ -706,3 +706,89 @@ func TestPlaybackQueueShuffleCanConsumeLastItem(t *testing.T) {
 		t.Fatalf("final item was not consumed cleanly: queue=%+v state=%+v", result.Queue, result.PlaybackState)
 	}
 }
+
+
+func TestPlaybackQueueStateUpdateTargetsInactiveQueue(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000071"
+		fileB = "60000000-0000-4000-8000-000000000072"
+		fileC = "60000000-0000-4000-8000-000000000073"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "state-a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "state-b.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileC, "state-c.mp3")
+
+	createA, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"file_id": fileA}, {"file_id": fileB},
+	}})
+	createdA := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createA)
+	if createdA.Code != http.StatusCreated {
+		t.Fatalf("create first queue status=%d body=%s", createdA.Code, createdA.Body.String())
+	}
+	var queueA playbackQueueDTO
+	if err := json.Unmarshal(createdA.Body.Bytes(), &queueA); err != nil {
+		t.Fatal(err)
+	}
+	stateResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var initial currentQueueResponse
+	if err := json.Unmarshal(stateResponse.Body.Bytes(), &initial); err != nil {
+		t.Fatal(err)
+	}
+
+	createB, _ := json.Marshal(map[string]any{"items": []map[string]string{{"file_id": fileC}}})
+	createdB := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createB)
+	if createdB.Code != http.StatusCreated {
+		t.Fatalf("create second queue status=%d body=%s", createdB.Code, createdB.Body.String())
+	}
+	var queueB playbackQueueDTO
+	if err := json.Unmarshal(createdB.Body.Bytes(), &queueB); err != nil {
+		t.Fatal(err)
+	}
+
+	updateBody, _ := json.Marshal(map[string]any{
+		"queue_id": queueA.ID,
+		"current_item_id": initial.PlaybackState.CurrentItemID,
+		"position_ms": 12345,
+		"playback_status": "paused",
+		"shuffle_enabled": true,
+		"repeat_mode": "one",
+		"expected_revision": initial.PlaybackState.Revision,
+	})
+	updated := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, updateBody)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("update inactive queue state status=%d body=%s", updated.Code, updated.Body.String())
+	}
+	var savedState devicePlaybackStateDTO
+	if err := json.Unmarshal(updated.Body.Bytes(), &savedState); err != nil {
+		t.Fatal(err)
+	}
+	if savedState.QueueID != queueA.ID || savedState.PositionMS != 12345 ||
+		savedState.RepeatMode != "one" || !savedState.ShuffleEnabled {
+		t.Fatalf("inactive queue state was not saved: %+v", savedState)
+	}
+
+	activeResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var active currentQueueResponse
+	if err := json.Unmarshal(activeResponse.Body.Bytes(), &active); err != nil {
+		t.Fatal(err)
+	}
+	if active.Queue.ID != queueB.ID {
+		t.Fatalf("state update changed active queue: got=%s want=%s", active.Queue.ID, queueB.ID)
+	}
+
+	activateA, _ := json.Marshal(map[string]string{"queue_id": queueA.ID})
+	activated := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/activate", fixture.token, activateA)
+	if activated.Code != http.StatusOK {
+		t.Fatalf("reactivate first queue status=%d body=%s", activated.Code, activated.Body.String())
+	}
+	resumedResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var resumed currentQueueResponse
+	if err := json.Unmarshal(resumedResponse.Body.Bytes(), &resumed); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Queue.ID != queueA.ID || resumed.PlaybackState.PositionMS != 12345 ||
+		resumed.PlaybackState.RepeatMode != "one" || !resumed.PlaybackState.ShuffleEnabled {
+		t.Fatalf("inactive queue state did not restore after activation: %+v", resumed.PlaybackState)
+	}
+}
