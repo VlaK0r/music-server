@@ -79,6 +79,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	if err := json.Unmarshal(beforeConsume.Body.Bytes(), &current); err != nil { t.Fatal(err) }
 	if current.PlaybackState.CurrentItemID == nil { t.Fatal("initial current item is missing") }
 	shuffleStateBody, _ := json.Marshal(map[string]any{
+		"queue_id": queue.ID,
 		"current_item_id": current.PlaybackState.CurrentItemID,
 		"position_ms": 0, "playback_status": "paused",
 		"shuffle_enabled": true, "repeat_mode": current.PlaybackState.RepeatMode,
@@ -86,13 +87,14 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 	})
 	shuffleState := adminTestRequest(t, fixture.handler, http.MethodPut, "/api/v1/queue/state", fixture.token, shuffleStateBody)
 	if shuffleState.Code != http.StatusOK { t.Fatalf("enable shuffle status=%d body=%s", shuffleState.Code, shuffleState.Body.String()) }
-	missingShuffleNext, _ := json.Marshal(map[string]string{"item_id": *current.PlaybackState.CurrentItemID})
+	missingShuffleNext, _ := json.Marshal(map[string]string{"queue_id": queue.ID, "item_id": *current.PlaybackState.CurrentItemID})
 	missingNextResponse := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
 		fixture.token, missingShuffleNext, map[string]string{"If-Match":"\"3\""})
 	if missingNextResponse.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("shuffle consume without next_item_id status=%d body=%s", missingNextResponse.Code, missingNextResponse.Body.String())
 	}
 	consumeBody, _ := json.Marshal(map[string]string{
+		"queue_id": queue.ID,
 		"item_id": *current.PlaybackState.CurrentItemID,
 		"next_item_id": addedItem.ID,
 	})
@@ -132,6 +134,7 @@ func TestSharedMutablePlaybackQueuesAcrossDevices(t *testing.T) {
 
 	// Save a device-specific position before another device opens the same queue.
 	stateBody, _ := json.Marshal(map[string]any{
+		"queue_id": queue.ID,
 		"current_item_id": current.PlaybackState.CurrentItemID,
 		"position_ms": 12345, "playback_status":"paused",
 		"shuffle_enabled":true, "repeat_mode":"all",
@@ -355,6 +358,7 @@ func TestPlaybackQueueKeepsDeviceCursorWhenAnotherDeviceRemovesCurrentItem(t *te
 	// The client can reconcile locally and persist a valid occurrence against
 	// its own state revision, without changing another device's cursor.
 	stateBody, _ := json.Marshal(map[string]any{
+		"queue_id": queue.ID,
 		"current_item_id": successor.ID,
 		"position_ms": 0,
 		"playback_status": "paused",
@@ -372,5 +376,112 @@ func TestPlaybackQueueKeepsDeviceCursorWhenAnotherDeviceRemovesCurrentItem(t *te
 	}
 	if reconciledState.CurrentItemID == nil || *reconciledState.CurrentItemID != successor.ID || reconciledState.PositionMS != 0 {
 		t.Fatalf("device cursor was not reconciled: %+v", reconciledState)
+	}
+}
+
+
+func TestPlaybackQueueConsumeRetryIsIdempotentAfterSwitchingQueues(t *testing.T) {
+	fixture := setupAdminTest(t)
+	const (
+		fileA = "60000000-0000-4000-8000-000000000031"
+		fileB = "60000000-0000-4000-8000-000000000032"
+		fileC = "60000000-0000-4000-8000-000000000033"
+		fileD = "60000000-0000-4000-8000-000000000034"
+	)
+	insertPlaybackQueueTestFile(t, fixture, fileA, "consume-a.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileB, "consume-b.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileC, "consume-c.mp3")
+	insertPlaybackQueueTestFile(t, fixture, fileD, "consume-d.mp3")
+
+	createBody, _ := json.Marshal(map[string]any{"items": []map[string]string{
+		{"file_id": fileA}, {"file_id": fileB}, {"file_id": fileC},
+	}})
+	created := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, createBody)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create queue status=%d body=%s", created.Code, created.Body.String())
+	}
+	var originalQueue playbackQueueDTO
+	if err := json.Unmarshal(created.Body.Bytes(), &originalQueue); err != nil {
+		t.Fatal(err)
+	}
+
+	currentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if currentResponse.Code != http.StatusOK {
+		t.Fatalf("current queue status=%d body=%s", currentResponse.Code, currentResponse.Body.String())
+	}
+	var current currentQueueResponse
+	if err := json.Unmarshal(currentResponse.Body.Bytes(), &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.PlaybackState.CurrentItemID == nil {
+		t.Fatal("initial current item is missing")
+	}
+	consumeBody, _ := json.Marshal(map[string]string{
+		"queue_id": originalQueue.ID,
+		"item_id": *current.PlaybackState.CurrentItemID,
+	})
+	revisionHeader := "\"" + strconv.FormatInt(originalQueue.Revision, 10) + "\""
+	consumed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
+		fixture.token, consumeBody, map[string]string{"If-Match": revisionHeader})
+	if consumed.Code != http.StatusOK {
+		t.Fatalf("initial consume status=%d body=%s", consumed.Code, consumed.Body.String())
+	}
+	var consumedState currentQueueResponse
+	if err := json.Unmarshal(consumed.Body.Bytes(), &consumedState); err != nil {
+		t.Fatal(err)
+	}
+	if consumedState.Queue.ItemCount != 2 || consumedState.PlaybackState.CurrentItemID == nil {
+		t.Fatalf("consume did not advance queue: %+v", consumedState)
+	}
+
+	// The device moves to another queue before learning whether the consume
+	// response was received. The pending retry must still target the old queue.
+	otherQueueBody, _ := json.Marshal(map[string]any{"items": []map[string]string{{"file_id": fileD}}})
+	otherCreated := adminTestRequest(t, fixture.handler, http.MethodPost, "/api/v1/queues", fixture.token, otherQueueBody)
+	if otherCreated.Code != http.StatusCreated {
+		t.Fatalf("create second queue status=%d body=%s", otherCreated.Code, otherCreated.Body.String())
+	}
+	var otherQueue playbackQueueDTO
+	if err := json.Unmarshal(otherCreated.Body.Bytes(), &otherQueue); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same queue/item/next-item request is acknowledged before the stale ETag
+	// is checked and does not change the device's active queue.
+	replayed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
+		fixture.token, consumeBody, map[string]string{"If-Match": revisionHeader})
+	if replayed.Code != http.StatusOK {
+		t.Fatalf("consume retry status=%d body=%s", replayed.Code, replayed.Body.String())
+	}
+	var replayedState currentQueueResponse
+	if err := json.Unmarshal(replayed.Body.Bytes(), &replayedState); err != nil {
+		t.Fatal(err)
+	}
+	if replayedState.Queue.ID != originalQueue.ID || replayedState.Queue.ItemCount != 2 ||
+		replayedState.PlaybackState.CurrentItemID == nil ||
+		*replayedState.PlaybackState.CurrentItemID != *consumedState.PlaybackState.CurrentItemID {
+		t.Fatalf("consume retry changed the original queue twice: %+v", replayedState)
+	}
+
+	activeResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	var active currentQueueResponse
+	if err := json.Unmarshal(activeResponse.Body.Bytes(), &active); err != nil {
+		t.Fatal(err)
+	}
+	if active.Queue.ID != otherQueue.ID {
+		t.Fatalf("consume retry switched active queue: got=%s want=%s", active.Queue.ID, otherQueue.ID)
+	}
+
+	// Reusing the consumed item ID for a different successor is not the same
+	// operation and must be rejected.
+	changedRequest, _ := json.Marshal(map[string]string{
+		"queue_id": originalQueue.ID,
+		"item_id": *current.PlaybackState.CurrentItemID,
+		"next_item_id": *consumedState.PlaybackState.CurrentItemID,
+	})
+	changed := adminTestRequestWithHeaders(t, fixture.handler, http.MethodPost, "/api/v1/queue/consume",
+		fixture.token, changedRequest, map[string]string{"If-Match": revisionHeader})
+	if changed.Code != http.StatusConflict {
+		t.Fatalf("consume ID reused with a different successor status=%d body=%s", changed.Code, changed.Body.String())
 	}
 }
