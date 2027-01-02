@@ -1210,11 +1210,12 @@ paths:
         device's state via /queue/state, leaving shared queue contents unchanged. A consume
         receipt is committed atomically with the deletion; retrying the same queue_id,
         item_id, and next_item_id returns the latest queue/state even with the original stale ETag.
-        When shuffle is enabled, next_item_id must be selected from this device's
-        persisted shuffle order; the server validates that it is another item in
-        the current queue. Without shuffle, next_item_id is optional and the server
-        otherwise selects the next item in queue order. Requires If-Match with the
-        current queue revision. Browser clients must send X-CSRF-Token.
+        When shuffle is enabled and another occurrence remains, next_item_id must
+        be selected from this device's persisted shuffle order; the server validates
+        that it is another item in the specified queue. Consuming the final occurrence
+        requires no successor ID. Without shuffle, next_item_id is optional and the
+        server otherwise selects the next item in queue order. Requires If-Match with
+        the current queue revision. Browser clients must send X-CSRF-Token.
       security:
         - bearerAuth: []
         - webSession: []
