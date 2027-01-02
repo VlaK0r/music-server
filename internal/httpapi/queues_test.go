@@ -943,3 +943,89 @@ func TestPlaybackQueueStateUpdateTargetsInactiveQueue(t *testing.T) {
 		t.Fatalf("inactive queue state did not restore after activation: %+v", resumed.PlaybackState)
 	}
 }
+
+
+func TestDeletePlaybackQueueRehomesCurrentDeviceAndProtectsOtherDevices(t *testing.T) {
+	fixture := setupAdminTest(t)
+
+	firstCurrentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if firstCurrentResponse.Code != http.StatusOK {
+		t.Fatalf("first current queue status=%d body=%s", firstCurrentResponse.Code, firstCurrentResponse.Body.String())
+	}
+	var firstCurrent currentQueueResponse
+	if err := json.Unmarshal(firstCurrentResponse.Body.Bytes(), &firstCurrent); err != nil {
+		t.Fatal(err)
+	}
+	queueToDelete := firstCurrent.Queue.ID
+
+	_, secondLogin := performLogin(t, fixture.handler, "native", "android", "")
+	if secondLogin.AccessToken == "" {
+		t.Fatal("second device login failed")
+	}
+	secondCurrentResponse := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", secondLogin.AccessToken, nil)
+	if secondCurrentResponse.Code != http.StatusOK {
+		t.Fatalf("second current queue status=%d body=%s", secondCurrentResponse.Code, secondCurrentResponse.Body.String())
+	}
+	var secondCurrent currentQueueResponse
+	if err := json.Unmarshal(secondCurrentResponse.Body.Bytes(), &secondCurrent); err != nil {
+		t.Fatal(err)
+	}
+	secondFallbackQueueID := secondCurrent.Queue.ID
+
+	activateShared, _ := json.Marshal(map[string]string{"queue_id": queueToDelete})
+	activatedOnSecond := adminTestRequest(t, fixture.handler, http.MethodPut,
+		"/api/v1/queue/activate", secondLogin.AccessToken, activateShared)
+	if activatedOnSecond.Code != http.StatusOK {
+		t.Fatalf("activate shared queue on second device status=%d body=%s", activatedOnSecond.Code, activatedOnSecond.Body.String())
+	}
+
+	blocked := adminTestRequest(t, fixture.handler, http.MethodDelete,
+		"/api/v1/queues/"+queueToDelete, fixture.token, nil)
+	if blocked.Code != http.StatusConflict {
+		t.Fatalf("delete queue active on another device status=%d want=%d body=%s",
+			blocked.Code, http.StatusConflict, blocked.Body.String())
+	}
+
+	switchSecondBack, _ := json.Marshal(map[string]string{"queue_id": secondFallbackQueueID})
+	switched := adminTestRequest(t, fixture.handler, http.MethodPut,
+		"/api/v1/queue/activate", secondLogin.AccessToken, switchSecondBack)
+	if switched.Code != http.StatusOK {
+		t.Fatalf("switch second device away status=%d body=%s", switched.Code, switched.Body.String())
+	}
+
+	deleted := adminTestRequest(t, fixture.handler, http.MethodDelete,
+		"/api/v1/queues/"+queueToDelete, fixture.token, nil)
+	if deleted.Code != http.StatusNoContent {
+		t.Fatalf("delete current queue status=%d body=%s", deleted.Code, deleted.Body.String())
+	}
+
+	firstAfterDelete := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", fixture.token, nil)
+	if firstAfterDelete.Code != http.StatusOK {
+		t.Fatalf("first device replacement queue status=%d body=%s", firstAfterDelete.Code, firstAfterDelete.Body.String())
+	}
+	if err := json.Unmarshal(firstAfterDelete.Body.Bytes(), &firstCurrent); err != nil {
+		t.Fatal(err)
+	}
+	if firstCurrent.Queue.ID == queueToDelete || firstCurrent.Queue.Kind != "automatic" || firstCurrent.Queue.ItemCount != 0 {
+		t.Fatalf("deleted active queue was not replaced by a fresh empty queue: %+v", firstCurrent.Queue)
+	}
+
+	secondAfterDelete := adminTestRequest(t, fixture.handler, http.MethodGet, "/api/v1/queue", secondLogin.AccessToken, nil)
+	if secondAfterDelete.Code != http.StatusOK {
+		t.Fatalf("second device current queue status=%d body=%s", secondAfterDelete.Code, secondAfterDelete.Body.String())
+	}
+	if err := json.Unmarshal(secondAfterDelete.Body.Bytes(), &secondCurrent); err != nil {
+		t.Fatal(err)
+	}
+	if secondCurrent.Queue.ID != secondFallbackQueueID {
+		t.Fatalf("deleting first device's queue changed second device's active queue: got=%s want=%s",
+			secondCurrent.Queue.ID, secondFallbackQueueID)
+	}
+
+	deletedLookup := adminTestRequest(t, fixture.handler, http.MethodGet,
+		"/api/v1/queues/"+queueToDelete, fixture.token, nil)
+	if deletedLookup.Code != http.StatusNotFound {
+		t.Fatalf("deleted queue lookup status=%d want=%d body=%s",
+			deletedLookup.Code, http.StatusNotFound, deletedLookup.Body.String())
+	}
+}
